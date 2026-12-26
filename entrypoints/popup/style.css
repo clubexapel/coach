@@ -1,0 +1,25 @@
+@import '../../assets/brand.css';
+
+body { width: 384px; }
+
+header, main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+header {
+  padding: 14px 20px;
+  border-bottom: 2px solid;
+}
+
+header a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+main { padding: 16px 12px 20px 20px; }
+h1 { margin-bottom: 10px; font-size: 51px; }
+footer { padding: 0 20px 23px; }
+a.primary { color: var(--ink); text-decoration: none; }

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="wxt.open_in_tab" content="true" />
+    <title>Configurar experiência · Xapel Coach</title>
+    <link rel="icon" href="/icon/48.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="eye" viewBox="0 0 24 24">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="bar">
+        <a href="https://xapel.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Clube Xapel (abre em outra aba)">
+          <img src="/brand/clube-xapel.svg" width="166" height="32" alt="Clube Xapel" />
+        </a>
+        <span class="version"></span>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">
+            <svg aria-hidden="true" viewBox="0 0 40 40" width="21" height="21">
+              <path d="m17 0 6 .2-.8 13.9L32 3.8l4.4 4.5-10.7 9.6 14.3-.8-.1 6-14.1-.8 10.3 9.8-4.5 4.4-9.4-10.7.7 14.2h-6l.9-14.3-9.9 10.6-4.3-4.5 10.6-9.6L0 23v-6l14.2.9L3.8 8.1l4.4-4.3 9.6 10.4z" />
+            </svg>
+            Xapel Coach
+          </p>
+          <h1>Sua<br /><span>experiência<span class="dot">.</span></span></h1>
+        </div>
+        <img class="mascot" src="/brand/cavalo.webp" width="340" height="340" alt="" />
+      </div>
+
+      <form autocomplete="off" aria-label="Configurar experiência">
+        <fieldset id="settings" disabled>
+          <section aria-labelledby="profile">
+            <h2 id="profile">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="12" cy="7.5" r="4.2" />
+                <path d="M4 21v-1.2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6V21Z" />
+              </svg>
+              Seu perfil
+            </h2>
+            <label for="display-name">Como quer que eu te chame?</label>
+            <input id="display-name" placeholder="Seu nome ou apelido" maxlength="80" dir="auto" />
+            <fieldset class="gender">
+              <legend>Gênero</legend>
+              <div class="choices">
+                <label><input type="radio" name="gender" value="Masculino" />Masculino</label>
+                <label><input type="radio" name="gender" value="Feminino" />Feminino</label>
+              </div>
+            </fieldset>
+          </section>
+          <section aria-labelledby="keys">
+            <h2 id="keys">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M10 12a6.6 6.6 0 1 1 4 3l-2 2H9v3H6v2H2v-4Z" />
+                <circle cx="16.5" cy="7.5" r="1" />
+              </svg>
+              Chaves de API
+            </h2>
+            <label for="openrouter">OpenRouter</label>
+            <div class="secret">
+              <input id="openrouter" type="password" placeholder="Cole a chave do OpenRouter" autocomplete="new-password" spellcheck="false" autocapitalize="none" />
+              <button type="button" aria-label="Mostrar chave do OpenRouter" aria-controls="openrouter" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#eye"/><path class="slash" d="m3 3 18 18"/></svg>
+              </button>
+            </div>
+            <label for="elevenlabs">ElevenLabs</label>
+            <div class="secret">
+              <input id="elevenlabs" type="password" placeholder="Cole a chave da ElevenLabs" autocomplete="new-password" spellcheck="false" autocapitalize="none" />
+              <button type="button" aria-label="Mostrar chave da ElevenLabs" aria-controls="elevenlabs" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#eye"/><path class="slash" d="m3 3 18 18"/></svg>
+              </button>
+            </div>
+          </section>
+          <button class="primary" type="submit">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" /></svg>
+            Salvar alterações
+          </button>
+          <p class="privacy">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="4" y="10" width="16" height="12" rx="3" />
+              <path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2" />
+            </svg>
+            Seus dados ficam só neste navegador.
+          </p>
+        </fieldset>
+        <p role="alert"></p>
+      </form>
+    </main>
+    <p role="status"></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

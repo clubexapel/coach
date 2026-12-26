@@ -1,0 +1,28 @@
+{
+  "name": "xapel-coach",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "Xapel Coach (XC) for Chrome and Brave.",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "dev": "bun scripts/extension.mjs dev",
+    "build": "bun scripts/extension.mjs build",
+    "zip": "bun --bun wxt zip",
+    "check": "bun --bun wxt prepare && bun --bun tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wxt": "^0.21.5"
+  },
+  "overrides": {
+    "domutils": "4.1.2"
+  },
+  "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.86.0",
+    "@scoriiu/fenshot": "^0.1.6",
+    "idb-keyval": "^6.3.0",
+    "stockfish": "^19.0.2"
+  }
+}
