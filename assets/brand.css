@@ -27,6 +27,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body, h1, h2, p { margin: 0; }
 body { font: inherit; }
 img { display: block; }

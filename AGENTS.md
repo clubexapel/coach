@@ -1,6 +1,6 @@
 # Xapel Coach · XC
 
-XC is a Manifest V3 extension for Chrome and Brave. Production starts with zero required permissions. See [optional access](README.md#optional-access).
+XC is a Manifest V3 extension for Chrome and Brave. Production requires only `activeTab` to identify the host on a toolbar invocation. See [optional access](README.md#optional-access).
 
 ## Work here
 
@@ -27,7 +27,7 @@ XC is a Manifest V3 extension for Chrome and Brave. Production starts with zero 
 
 ## Verify before handoff
 
-1. Run `bun run check` and `bun run build`. Run `bun audit` after dependency changes.
+1. Run `bun test`, `bun run check` and `bun run build`. Run `bun audit` after dependency changes.
 2. Inspect `dist/chrome-mv3/manifest.json` for unexpected permissions, localhost access or development scripts.
-3. Load that folder in Chrome and Brave. Open the actual toolbar popup and click **Configurar experiência**. Verify the styled button opens a working form in a new tab. Check keyboard focus, assets, version and console. Use disposable keys to verify save, restart, edit and removal. Refresh the README screenshots with empty fields when the UI changes.
+3. Load that folder in Chrome and Brave. Open the actual toolbar popup and click **Configurar experiência**. Verify the styled button opens a working form in a new tab. On a disposable HTTP(S) site, test **Iniciar neste site** with a fresh origin grant. Check both voice choices, welcome dismissal, repeat activation and stop. Use fake media in tests. Check keyboard focus, assets, version and console. Use disposable keys to verify save, restart, edit and removal. Refresh the README screenshots with empty fields when the UI changes.
 4. For hot reload, use `bun run dev` with `dist/chrome-mv3-dev/`. For distribution, use `bun run zip`. Stop the server with Ctrl+C and retest the toolbar in the same dev folder with localhost offline. The dev folder must still work.

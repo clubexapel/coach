@@ -21,5 +21,49 @@ header a {
 
 main { padding: 16px 12px 20px 20px; }
 h1 { margin-bottom: 10px; font-size: 51px; }
-footer { padding: 0 20px 23px; }
-a.primary { color: var(--ink); text-decoration: none; }
+footer { padding: 0 20px 10px; }
+#site {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+#host { overflow-wrap: anywhere; }
+#state:not(:empty) {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  background: #dff0d6;
+  border: 1px solid #265635;
+  color: #265635;
+  border-radius: 18px;
+  font-size: 12px;
+}
+#stop {
+  width: 100%;
+  border: 2px solid;
+  border-radius: 50px;
+  background: transparent;
+  font-weight: 700;
+  min-height: 48px;
+}
+#stop:hover { background: #ffe1d5; }
+#activate:disabled { opacity: 0.55; cursor: default; }
+#activate:not([hidden]) + #stop { margin-top: 14px; }
+.settings {
+  display: flex;
+  gap: 6px;
+  min-height: 44px;
+  width: fit-content;
+  margin: 9px auto 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  align-items: center;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+.settings:hover { text-decoration-color: var(--accent); }
+[role="alert"]:not(:empty) { margin: 0 0 14px; font-size: 15px; text-align: center; }

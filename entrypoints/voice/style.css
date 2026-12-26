@@ -1,0 +1,40 @@
+@import '../../assets/brand.css';
+
+body {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: 1fr 20px;
+}
+body::after {
+  content: '';
+  background: conic-gradient(var(--ink) 25%, transparent 0 50%, var(--ink) 0 75%, transparent 0) center top/20px 20px;
+}
+main { text-align: center; width: min(100% - 54px, 360px); margin: auto; padding: 22px 0 8px; }
+.intro {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-transform: uppercase;
+}
+.sound { width: 164px; margin: 20px auto 10px; }
+h1 { font-size: clamp(32px, 11vw, 48px); }
+#host { overflow-wrap: anywhere; font-weight: 700; margin: 20px 0 9px; }
+#info { letter-spacing: -0.015em; }
+[role="status"]:not(:empty) { font-weight: 700; color: #922509; margin-top: 10px; }
+.primary { margin: 22px auto 6px; }
+button:disabled { opacity: 0.65; }
+#skip {
+  font-weight: 700;
+  border: 0;
+  background: none;
+  min-height: 46px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#skip:hover { text-decoration-color: var(--accent); }
+body:has([role="status"]:not(:empty)) .sound { display: none; }
+body:has([role="status"]:not(:empty)) h1 { margin-top: 20px; }

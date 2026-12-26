@@ -10,10 +10,12 @@ export default defineConfig({
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },
+    // The toolbar gesture exposes the current URL without a permanent tabs grant.
+    permissions: ['activeTab'],
     // WXT already requires scripting while serving hot reload.
     optional_permissions: command === 'serve'
-      ? ['activeTab', 'offscreen']
-      : ['activeTab', 'scripting', 'offscreen'],
+      ? ['offscreen']
+      : ['scripting', 'offscreen'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     // Users can bind the toolbar action in the browser's shortcut settings.
     commands: { _execute_action: {} },
