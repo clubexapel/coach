@@ -1,6 +1,6 @@
 # Xapel Coach · XC
 
-XC is a Manifest V3 extension for Chrome and Brave. The popup and options page need zero production permissions. Keep it that way until a feature needs more.
+XC is a Manifest V3 extension for Chrome and Brave. Production starts with zero required permissions. See [optional access](README.md#optional-access).
 
 ## Work here
 
@@ -13,6 +13,7 @@ XC is a Manifest V3 extension for Chrome and Brave. The popup and options page n
 ## Protect the tab
 
 - Document each new permission and its user-visible purpose. Prefer a user gesture and temporary `activeTab` access. Keep host access narrow.
+- Request optional permissions inside the relevant user action. Handle denial and revocation. Never pass wildcard hosts to `permissions.request`. Opening the popup or saving preferences must never activate a microphone or request site access.
 - Treat page content, messages and model output as untrusted. Validate the sender, target tab and payload. Never execute returned code.
 - Keep user settings in [lib/settings.ts](lib/settings.ts). The four fields stay in the extension’s local IndexedDB. Never log keys, sync them, inject them into pages or send them to validate a save.
 - Keep shared keys on a server. Every byte in the extension can be inspected.
