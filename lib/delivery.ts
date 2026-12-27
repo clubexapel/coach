@@ -18,6 +18,11 @@ function delivery(lesson: Lesson): Delivery {
   const own = role === 'self';
   const rival = role === 'opponent';
 
+  if (lesson.guidance && lesson.guidance.momento !== 'lance') {
+    if (lesson.guidance.decisao || lesson.guidance.ritmo === 'defesa') return { lead: 'softly', point: 'pause' };
+    if (lesson.guidance.momento === 'pista') return { lead: 'whispering' };
+    return { lead: 'playful', point: lesson.guidance.ritmo === 'iniciativa' ? 'excited' : 'pause' };
+  }
   if (grade === 'Xeque-mate') {
     if (own) return { lead: 'excited', end: 'applause' };
     return rival ? { lead: 'softly' } : { point: 'excited' };
@@ -51,9 +56,20 @@ const ranks = ['um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito']
 const clean = (text: string) => text.replace(/\[[^\]]*\]|[\[\]<>]/g, '').replace(/\s+/g, ' ').trim();
 const cue = (tag?: Cue) => tag ? `[${tag}] ` : '';
 
+function pronounce(text: string) {
+  return text.replace(/\b([a-h])([1-8])\b/gi, (_, file: string, rank: string) =>
+    files[file.toLowerCase().charCodeAt(0) - 97] + ' ' + ranks[Number(rank) - 1]);
+}
+
 export function spokenLesson(name: string, lesson: Lesson, expressive = false) {
   const tags = expressive ? delivery(lesson) : {};
   const address = lesson.role === 'opponent' ? '' : clean(name);
+  if (lesson.guidance) {
+    const line = clean(lesson.comment);
+    const body = address ? address + ', ' + line.replace(/^./, c => c.toLowerCase()) : line;
+    const directed = tags.lead && tags.point ? body.replace(/([,!.?])\s+/, '$1 ' + cue(tags.point)) : body;
+    return cue(tags.lead ?? tags.point) + pronounce(directed) + (tags.end ? ' [' + tags.end + ']' : '');
+  }
   const announcement = clean(lesson.announcement);
   const move = address ? announcement.replace(/^./, c => c.toLowerCase()) : announcement;
   const point = lesson.grade === 'Xeque-mate' ? 'Xeque-mate!' : lesson.grade === 'Empate' ? 'Empate.'
@@ -64,8 +80,6 @@ export function spokenLesson(name: string, lesson: Lesson, expressive = false) {
   const first = join ? move.slice(0, -1) + ' e' : move;
   let last = join ? point.slice(actor.length) : point;
   if (tags.payoff) last = last.replace(/,\s+/, ', ' + cue(tags.payoff));
-  const text = (first + (last ? ' ' + cue(tags.point) + last : ''))
-    .replace(/\b([a-h])([1-8])\b/gi, (_, file: string, rank: string) =>
-      files[file.toLowerCase().charCodeAt(0) - 97] + ' ' + ranks[Number(rank) - 1]);
+  const text = pronounce(first + (last ? ' ' + cue(tags.point) + last : ''));
   return cue(tags.lead) + (address ? address + ', ' : '') + text + (tags.end ? ' [' + tags.end + ']' : '');
 }

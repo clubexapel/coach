@@ -21,13 +21,13 @@ main { text-align: center; width: min(100% - 54px, 360px); margin: auto; padding
   text-transform: uppercase;
 }
 .sound { width: 164px; margin: 20px auto 10px; }
-h1 { font-size: clamp(32px, 11vw, 48px); }
+h1 { font-size: clamp(32px, 9vw, 40px); }
 #host { overflow-wrap: anywhere; font-weight: 700; margin: 20px 0 9px; }
 #info { letter-spacing: -0.015em; }
 [role="status"]:not(:empty) { font-weight: 700; color: #922509; margin-top: 10px; }
 .primary { margin: 22px auto 6px; }
 button:disabled { opacity: 0.65; }
-#skip {
+#cancel {
   font-weight: 700;
   border: 0;
   background: none;
@@ -35,6 +35,6 @@ button:disabled { opacity: 0.65; }
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-#skip:hover { text-decoration-color: var(--accent); }
+#cancel:hover { text-decoration-color: var(--accent); }
 body:has([role="status"]:not(:empty)) .sound { display: none; }
 body:has([role="status"]:not(:empty)) h1 { margin-top: 20px; }

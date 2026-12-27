@@ -1,16 +1,13 @@
 import { del, get, set } from 'idb-keyval';
 import { browser } from 'wxt/browser';
 import { gameKey } from './game-id';
-import { dismissCard, loadGame, pruneGames, remember, rememberSpoken, saveCard } from './games';
+import { dismissCard, loadGame, pauseContext, pruneGames, remember, rememberSpoken, saveCard } from './games';
 import { artwork } from './artwork';
 import { boardAction, pathKey } from './board';
 import { capture, scanner, silence } from './capture';
-import { experience, isCurrent, narrating, setNarration } from './experience';
+import { experience, isCurrent } from './experience';
 import { siteFor, type Target } from './site';
-import { elevenHost, routerHost } from './narration';
-
-const eleven = elevenHost + '/*';
-const router = routerHost + '/*';
+import { loadSettings } from './settings';
 
 async function attach(target: Target, pick: boolean) {
   const xpath = await get<string>(pathKey(target.pattern));
@@ -42,29 +39,9 @@ export async function forgetBoard(target: Target) {
   await pruneGames(target.pattern);
 }
 
-// Called by the toolbar only. Keep the request in the same click gesture.
-function requestTools(voice: boolean, useRouter: boolean) {
-  return browser.permissions.request({
-    permissions: ['offscreen'], origins: voice ? (useRouter ? [eleven, router] : [eleven]) : [],
-  });
-}
-
-export async function toggleNarration(target: Target, value: boolean, useRouter: boolean) {
-  if (value && !await requestTools(true, useRouter)) return 'denied';
-  if (!await isCurrent(target)) return 'stale';
-  await setNarration(target, value);
-  if (!value) {
-    const tabs = await browser.tabs.query({});
-    for (const tab of tabs) if (tab.id != null && siteFor(tab.url)?.pattern === target.pattern) silence(tab.id);
-  }
-  return 'updated';
-}
-
-export async function selectBoard(target: Target, voice: boolean, useRouter: boolean) {
-  if (!await requestTools(voice, useRouter)) return 'denied';
-  if (!await isCurrent(target)) return 'stale';
-  // Persist the actual switch state, including when keys are missing.
-  await setNarration(target, voice);
+export async function selectBoard(target: Target) {
+  if (!await experience(target)) return 'denied';
+  silence(target.tabId);
   return attach(target, true);
 }
 
@@ -81,13 +58,19 @@ export function installBoardWorker() {
 
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== browser.runtime.id) return;
+    if (sender.url === browser.runtime.getURL('/scanner.html') && !sender.tab && message?.type === 'xc:current') {
+      const { tabId, documentId, session, fen, hint } = message;
+      void browser.tabs.sendMessage(tabId, { type: 'xc:current', session, fen, hint }, { documentId })
+        .then(respond, () => respond(false));
+      return true;
+    }
     if (sender.url === browser.runtime.getURL('/scanner.html') && !sender.tab && message?.type === 'xc:spoken') {
-      void rememberSpoken(message.gameKey, message.thread, message.id, message.comment)
+      void rememberSpoken(message.gameKey, message.thread, message.id, message.comment, message.hint)
         .then(() => respond(true), () => respond(false));
       return true;
     }
     if (sender.url === browser.runtime.getURL('/scanner.html') && !sender.tab &&
-        ['xc:audio-error', 'xc:coach'].includes(message?.type)) {
+        ['xc:audio-status', 'xc:coach'].includes(message?.type)) {
       const { tabId, documentId, session, id, card, text } = message;
       if (!Number.isInteger(tabId) || typeof documentId !== 'string') return;
       const payload = message.type === 'xc:coach' ? { type: 'xc:coach', session, id, card }
@@ -106,6 +89,7 @@ export function installBoardWorker() {
     const target = { ...site, tabId: tab.id };
     const documentId = sender.documentId;
     const handle = async () => {
+      if (message.action === 'quiet') { silence(target.tabId); return; }
       const active = await experience(target);
       if (!active) return { status: 'stop' };
       if (message.action === 'brand') return artwork();
@@ -127,7 +111,21 @@ export function installBoardWorker() {
         silence(target.tabId);
         return { status: 'saved' };
       }
-      if (message.action !== 'scan' || await get(key) !== message.xpath) return { status: 'stop' };
+      if (await get(key) !== message.xpath) return { status: 'stop' };
+      const settings = await loadSettings();
+      if (!settings?.displayName.trim() || !settings.elevenLabsApiKey) {
+        silence(target.tabId);
+        return { status: 'stop' };
+      }
+      if (message.action === 'think') {
+        const { session, fen, thread, level } = message;
+        if (![0, 1, 2].includes(level) || typeof fen !== 'string') return;
+        const source = await pauseContext(game, fen, thread, level);
+        if (!source) return;
+        return scanner({ type: 'think', session, fen, level, documentId, tabId: target.tabId,
+          gameKey: game, useRouter: active.router, ...source });
+      }
+      if (message.action !== 'scan') return;
       // Browser tab state is authoritative. Some hosts keep the document
       // visible for a moment after the active tab has changed.
       const background = message.background ?? (!tab.active
@@ -150,25 +148,22 @@ export function installBoardWorker() {
       if (!current.url || current.pendingUrl || siteFor(current.url)?.pattern !== site.pattern ||
           await gameKey(site.pattern, current.url) !== game || await get(key) !== message.xpath) return { status: 'paused' };
       if (!result.turn && result.position.fen === message.before?.fen) return result;
+      if (result.status === 'reset') silence(target.tabId);
       const saved = await remember(game, result.position, result.turn, message.moves);
       if (result.turn && saved.context) {
         const enabled = await experience(target);
         if (!enabled) return { status: 'stop' };
-        const voice = narrating(active) && narrating(enabled);
-        const speak = voice && await browser.permissions.contains({ origins: [eleven], permissions: ['offscreen'] });
-        const useRouter = speak && await browser.permissions.contains({ origins: [router] });
         const player = await browser.tabs.sendMessage(target.tabId, {
-          type: 'xc:perspective', session: message.session, speak,
+          type: 'xc:perspective', session: message.session,
           mover: result.turn.side === 'Brancas' ? 'white' : 'black', lan: result.turn.lan,
         }, { documentId });
         if (!player) return { status: 'paused' };
         await scanner({
           type: 'review', gameKey: game, history: saved.context, id: saved.id, turn: result.turn, tabId: target.tabId, documentId,
-          session: message.session, speak, useRouter, role: player.role, useName: player.useName,
+          session: message.session, useRouter: enabled.router, role: player.role, useName: player.useName,
         });
-        if (voice && !speak) result.warning = 'Autorize a narração no popup do XC.';
       }
-      return { status: result.status, position: saved.game.position, thread: saved.game.thread, warning: result.warning };
+      return { status: result.status, position: saved.game.position, thread: saved.game.thread };
     };
     void handle().then(respond, () => respond({ status: 'failed' }));
     return true;

@@ -24,6 +24,9 @@ interface Ply {
   capturedPiece?: string;
   comment?: string;
   spoken?: string;
+  hints?: string[];
+  level?: number;
+  terminal?: boolean;
   opening?: Opening;
 }
 export interface Game {
@@ -37,6 +40,28 @@ export interface Game {
 const initial = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 const placement = (fen?: string) => fen?.split(' ')[0];
 const fresh = (): Game => ({ thread: crypto.randomUUID(), moves: [], cards: [], updated: Date.now() });
+
+function recent(game: Game) {
+  return game.moves.flatMap(p => {
+    const comment = p.spoken ?? p.comment;
+    return [...(comment ? [comment] : []), ...(p.hints ?? [])].map(text => ({ move: p.san, comment: text }));
+  }).slice(-4);
+}
+
+// Claim one paid prompt per threshold and ply, even across reloads or
+// multiple windows following the same game. Unconfirmed baselines stay quiet.
+export async function pauseContext(key: string, fen: string, thread: string, level: 0 | 1 | 2) {
+  let result: { id: string; history: History } | undefined;
+  await update<Game | null>(key, game => {
+    const ply = game?.moves.at(-1);
+    if (!game || !ply || ply.terminal || game.thread !== thread || game.position?.fen !== fen || ply.fen !== fen) return game ?? null;
+    if (level && (ply.level ?? 0) >= level) return game;
+    if (level) ply.level = level;
+    result = { id: ply.id, history: { thread, opening: ply.opening, line: game.moves.map(p => p.san), recent: recent(game) } };
+    return game;
+  });
+  return result;
+}
 
 export function record(game: Game, position: Position, turn?: Turn, known?: Opening) {
   const previous = game.moves.at(-1);
@@ -63,12 +88,12 @@ export function record(game: Game, position: Position, turn?: Turn, known?: Open
   const id = crypto.randomUUID();
   const recapture = !!(previous?.capture && turn.capture && previous.to === turn.to);
   const current = known ?? previous?.opening;
-  const ply: Ply = { id, san: turn.san, fen: turn.after, to: turn.to, capture: turn.capture, capturedPiece: turn.capturedPiece, opening: current };
+  const ply: Ply = { id, san: turn.san, fen: turn.after, to: turn.to, capture: turn.capture, capturedPiece: turn.capturedPiece, opening: current, terminal: !!turn.terminal };
   game.moves.push(ply);
   const context: History = {
     thread: game.thread,
     line: game.moves.map(p => p.san),
-    recent: game.moves.filter(p => p.comment).slice(-3).map(p => ({ move: p.san, comment: p.spoken ?? p.comment! })),
+    recent: recent(game),
     opening: current,
     newOpening: !!known && known.short !== previous?.opening?.short && game.moves.length > 1,
     recapture,
@@ -137,11 +162,12 @@ export async function saveCard(key: string, thread: string, id: string, card: Ca
   return saved;
 }
 
-export function rememberSpoken(key: string, thread: string, id: string, comment: string) {
+export function rememberSpoken(key: string, thread: string, id: string, comment: string, hint = false) {
   return update<Game | null>(key, game => {
     if (game?.thread === thread) {
       const ply = game.moves.find(p => p.id === id);
-      if (ply) ply.spoken = comment;
+      if (ply && hint) ply.hints = [...(ply.hints ?? []), comment].slice(-2);
+      else if (ply) ply.spoken = comment;
     }
     return game ?? null;
   });

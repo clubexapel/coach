@@ -13,44 +13,44 @@ test('rotation changes the square under the cursor, not who owns the pieces', ()
 test('a matching gesture identifies the player, a random click does not', () => {
   const player = new PlayerTracker();
   player.touch('g1', 1);
-  expect(player.confirm('white','e2e4',undefined,false,2).role).toBe('neutral');
+  expect(player.confirm('white','e2e4',undefined,2).role).toBe('neutral');
   player.touch('c7', 10);
   player.touch('c5', 20);
-  expect(player.confirm('black','c7c5',undefined,true,30)).toEqual({ role: 'self', useName: true });
-  expect(player.confirm('white','g1f3',undefined,true,40)).toEqual({ role: 'opponent', useName: false });
-  expect(player.confirm('black','d7d6',undefined,true,60)).toEqual({ role: 'self', useName: false });
+  expect(player.confirm('black','c7c5',undefined,30)).toEqual({ role: 'self', useName: true });
+  expect(player.confirm('white','g1f3',undefined,40)).toEqual({ role: 'opponent', useName: false });
+  expect(player.confirm('black','d7d6',undefined,60)).toEqual({ role: 'self', useName: false });
 });
 
 test('manual and site assignments beat gesture inference; two-sided practice stays neutral', () => {
   const player = new PlayerTracker();
   player.touch('a7',10);
   player.touch('a8',20);
-  expect(player.confirm('white','a7a8q','black',true,30)).toEqual({ role: 'opponent', useName: false });
+  expect(player.confirm('white','a7a8q','black',30)).toEqual({ role: 'opponent', useName: false });
   expect(player.current()).toBe('white');
   player.manual = 'white';
   expect(player.current('black')).toBe('white');
   player.manual = undefined;
   player.touch('b7',40);
   player.touch('b5',50);
-  expect(player.confirm('black','b7b5',undefined,false,60).role).toBe('neutral');
+  expect(player.confirm('black','b7b5',undefined,60).role).toBe('neutral');
   expect(player.current('black')).toBe('black');
   expect(parseSide('turn-white')).toBeUndefined();
 });
 
-test('do not spend the name on an opponent or while muted', () => {
+test('do not spend the name on an opponent or before identifying the player', () => {
   const player = new PlayerTracker();
-  expect(player.confirm('black','c7c5','white',true,100).useName).toBe(false);
-  expect(player.confirm('white','e2e4','white',false,110).useName).toBe(false);
-  expect(player.confirm('white','g1f3','white',true,120).useName).toBe(true);
-  expect(player.confirm('white','b1c3','white',true,140).useName).toBe(false);
+  expect(player.confirm('black','c7c5','white',100).useName).toBe(false);
+  expect(player.confirm('white','e2e4',undefined,110).useName).toBe(false);
+  expect(player.confirm('white','g1f3','white',120).useName).toBe(true);
+  expect(player.confirm('white','b1c3','white',140).useName).toBe(false);
 });
 
 test('a scan reset clears stale color evidence without repeating the greeting', () => {
   const tracker = new PlayerTracker();
   tracker.touch('g1',0);
   tracker.touch('f3',50);
-  expect(tracker.confirm('white','g1f3',undefined,true,100).useName).toBe(true);
+  expect(tracker.confirm('white','g1f3',undefined,100).useName).toBe(true);
   tracker.resetPosition();
   expect(tracker.current()).toBeUndefined();
-  expect(tracker.confirm('black','e7e5','black',true,200).useName).toBe(false);
+  expect(tracker.confirm('black','e7e5','black',200).useName).toBe(false);
 });

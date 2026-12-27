@@ -4,10 +4,13 @@ import { siteFor, type Site, type Target } from './site';
 
 const prefix = 'enabled:';
 export const welcomeKey = 'welcome-shown-at';
-export type Experience = { voice: boolean; narration?: boolean };
+// A legacy voice toggle is not consent for a continuously speaking coach.
+export type Experience = { mode: 'coach'; router: boolean };
 
-export function narrating(site?: Experience) {
-  return site?.narration ?? site?.voice ?? false;
+export function coachAccess(router: boolean) {
+  const origins = ['https://api.elevenlabs.io/*'];
+  if (router) origins.push('https://openrouter.ai/*');
+  return { permissions: ['offscreen' as const], origins };
 }
 
 export function access(site: Site) {
@@ -28,7 +31,8 @@ export async function isCurrent(target: Target) {
 
 export async function experience(site: Site): Promise<Experience | undefined> {
   const saved = await get<Experience>(prefix + site.pattern);
-  if (saved && await browser.permissions.contains(access(site))) return saved;
+  if (saved?.mode === 'coach' && await browser.permissions.contains(access(site)) &&
+      await browser.permissions.contains(coachAccess(saved.router))) return saved;
 }
 
 export async function updateBadge(tabId: number, url?: string) {
@@ -44,15 +48,10 @@ async function refreshBadges() {
   }));
 }
 
-export async function enable(site: Site, voice: boolean) {
-  await set(prefix + site.pattern, { voice });
+export async function enable(site: Site, router: boolean) {
+  if (!await browser.permissions.contains(coachAccess(router))) throw new Error('Missing coach access');
+  await set(prefix + site.pattern, { mode: 'coach', router } satisfies Experience);
   await refreshBadges();
-}
-
-export async function setNarration(site: Site, narration: boolean) {
-  const current = await experience(site);
-  if (!current) throw new Error('Site inactive');
-  await set(prefix + site.pattern, { ...current, narration });
 }
 
 export async function stop(site: Site) {
@@ -66,11 +65,8 @@ export async function reconcile() {
   for (const key of await keys()) {
     if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
     const pattern = key.slice(prefix.length);
-    if (!await browser.permissions.contains({ permissions: ['scripting'], origins: [pattern] })) {
-      await del(key);
-    } else if (!await browser.permissions.contains({ permissions: ['offscreen'] })) {
-      await set(key, { voice: false });
-    }
+    const site = siteFor(pattern);
+    if (!site || !await experience(site)) await del(key);
   }
   await refreshBadges();
 }

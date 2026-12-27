@@ -1,10 +1,11 @@
 import { browser } from 'wxt/browser';
-import { access, isCurrent } from '../../lib/experience';
-import { siteFor, type Target } from '../../lib/site';
+import { loadSettings } from '../../lib/settings';
+import { access, coachAccess, isCurrent } from '../../lib/experience';
+import { siteFor } from '../../lib/site';
 import { start } from '../../lib/start';
 
 const voice = document.querySelector<HTMLButtonElement>('#voice')!;
-const skip = document.querySelector<HTMLButtonElement>('#skip')!;
+const closeButton = document.querySelector<HTMLButtonElement>('#cancel')!;
 const info = document.querySelector('#info')!;
 const status = document.querySelector('[role="status"]')!;
 let starting = false;
@@ -22,53 +23,11 @@ function unavailable() {
   voice.hidden = true;
   info.textContent = 'Não foi possível iniciar neste site. Volte à aba do jogo e abra o Xapel Coach de novo.';
   status.textContent = '';
-  skip.textContent = 'Fechar';
-  skip.disabled = false;
-  skip.onclick = cancel;
+  closeButton.textContent = 'Fechar';
+  closeButton.disabled = false;
 }
 
-async function finish(target: Target, withVoice: boolean) {
-  if (starting) return;
-  starting = true;
-  voice.disabled = skip.disabled = true;
-  status.textContent = 'Iniciando…';
-  try {
-    await start(target, withVoice);
-    window.close();
-  } catch {
-    unavailable();
-  }
-}
-
-async function allowVoice(target: Target) {
-  voice.disabled = true;
-  status.textContent = 'Aguardando permissão para usar o microfone…';
-  let audio: AudioContext | undefined;
-  try {
-    // Playback is unlocked by a gesture, not a microphone or host grant.
-    audio = new AudioContext();
-    const playback = audio.resume();
-    const [allowed] = await Promise.all([
-      browser.permissions.request({ permissions: ['offscreen'] }),
-      playback,
-    ]);
-    if (!allowed || audio.state !== 'running') throw new Error('Audio unavailable');
-    if (starting) return;
-    // Check the input once. No stream, recording or transcript survives setup.
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    stream.getTracks().forEach(track => track.stop());
-  } catch {
-    if (!starting) {
-      status.textContent = 'Microfone ou áudio indisponível. Confira as permissões ou continue sem voz.';
-      voice.textContent = 'Tentar novamente';
-      voice.disabled = false;
-    }
-    return;
-  } finally {
-    await audio?.close().catch(() => {});
-  }
-  await finish(target, true);
-}
+closeButton.onclick = cancel;
 
 async function init() {
   const params = new URLSearchParams(location.hash.slice(1));
@@ -79,9 +38,31 @@ async function init() {
   if (!await isCurrent(target) || !await browser.permissions.contains(access(site))) return unavailable();
 
   document.querySelector('#host')!.textContent = site.host;
-  voice.disabled = skip.disabled = false;
-  voice.onclick = () => void allowVoice(target);
-  skip.onclick = () => void finish(target, false);
+  const settings = await loadSettings();
+  voice.disabled = false;
+  if (!settings?.displayName.trim() || !settings.elevenLabsApiKey) {
+    info.textContent = 'Salve seu nome e a chave da ElevenLabs. Depois, volte ao site e inicie o treino.';
+    voice.textContent = 'Configurar experiência';
+    voice.onclick = () => void browser.runtime.openOptionsPage().then(cancel);
+    return;
+  }
+  const router = !!settings.openRouterApiKey;
+  info.textContent = 'Use só onde a análise é permitida. A ElevenLabs recebe as falas' +
+    (router ? ' e o OpenRouter recebe lances e avaliações' : '') +
+    '. Há cobrança por uso, inclusive nas pausas.';
+  voice.onclick = async () => {
+    if (starting) return;
+    starting = voice.disabled = closeButton.disabled = true;
+    try {
+      const allowed = await browser.permissions.request(coachAccess(router));
+      if (!allowed) throw new Error();
+      await start(target, router);
+      window.close();
+    } catch {
+      status.textContent = 'Confira as permissões e volte à aba do jogo para tentar novamente.';
+      starting = voice.disabled = closeButton.disabled = false;
+    }
+  };
 }
 
 void init().catch(unavailable);

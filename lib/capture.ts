@@ -10,7 +10,7 @@ async function createScanner() {
   await browser.offscreen.createDocument({
     url,
     reasons: [browser.offscreen.Reason.BLOBS, browser.offscreen.Reason.WORKERS, browser.offscreen.Reason.AUDIO_PLAYBACK],
-    justification: 'Reconhecer o tabuleiro, avaliar lances localmente com o Stockfish e narrar os lances autorizados.',
+    justification: 'Reconhecer o tabuleiro, avaliar lances localmente com o Stockfish e reproduzir as orientações do treinador.',
   });
 }
 

@@ -17,7 +17,8 @@ XC is a Manifest V3 extension for Chrome and Brave. Production requires only `ac
 - Treat page content, messages and model output as untrusted. Validate the sender, target tab and payload. Never execute returned code.
 - Keep user settings in [lib/settings.ts](lib/settings.ts). The four fields stay in the extension’s local IndexedDB. Never log keys, sync them, inject them into pages or send them to validate a save.
 - Keep shared keys on a server. Every byte in the extension can be inspected.
-- Capture only on request. Crop locally, discard the full frame and show the exact crop before upload. Keep page contents and screenshots out of logs. Never upload a board image. Announce only confirmed moves. Test paid services with mock responses and dummy keys.
+- Capture only on request. Crop locally, discard the full frame and show the exact crop before upload. Keep page contents and screenshots out of logs. Never upload a board image. Show cards only for confirmed moves. Keep voice coaching independent. Only suggest legal Stockfish candidates during training. Limit paid pause hints to two per turn.
+- Run `bun run test:live` with authorized provider credentials from ignored `.env` for integration checks. Use synthetic positions. Keep `.env.example` empty of secrets. Never log headers or key values.
 
 ## Keep the UI sharp
 
@@ -29,5 +30,5 @@ XC is a Manifest V3 extension for Chrome and Brave. Production requires only `ac
 
 1. Run `bun test`, `bun run check` and `bun run build`. Run `bun audit` after dependency changes.
 2. Inspect `dist/chrome-mv3/manifest.json` for unexpected permissions, localhost access or development scripts.
-3. Load that folder in Chrome and Brave. Open the actual toolbar popup and click **Configurar experiência**. Verify the styled button opens a working form in a new tab. On a disposable HTTP(S) site, test **Iniciar neste site** with a fresh origin grant. Check both voice choices, welcome dismissal, repeat activation and stop. Use fake media in tests. Check keyboard focus, assets, version and console. Use disposable keys to verify save, restart, edit and removal. Refresh the README screenshots with empty fields when the UI changes.
+3. Load that folder in Chrome and Brave. Open the actual toolbar popup and click **Configurar experiência**. Verify the styled button opens a working form in a new tab. On a disposable HTTP(S) site, test **Iniciar neste site** with a fresh origin grant. Check training confirmation, cancellation, missing settings, welcome dismissal, repeat activation and stop. Verify voice plays without a microphone and idle guidance adds no cards. Check keyboard focus, assets, version and console. Use disposable keys to verify save, restart, edit and removal. Refresh the README screenshots with empty fields when the UI changes.
 4. For hot reload, use `bun run dev` with `dist/chrome-mv3-dev/`. For distribution, use `bun run zip`. Stop the server with Ctrl+C and retest the toolbar in the same dev folder with localhost offline. The dev folder must still work.

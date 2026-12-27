@@ -1,3 +1,4 @@
+import type { Guidance } from './trainer';
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
 import type { Perspective } from './player';
 import type { History } from './games';
@@ -17,6 +18,7 @@ export interface Lesson {
   opening?: string;
   engine?: string;
   tactic?: string;
+  guidance?: Guidance;
 }
 
 const pieceNames: Record<PieceSymbol, string> = {
@@ -204,17 +206,8 @@ export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = '
     } else if ('mate' in scores.before && scores.before.mate * sign > 0) {
       comment = 'A sequência de mate deixou de ser forçada.';
     } else if (['Erro grave','Erro','Imprecisão'].includes(grade)) {
-      comment = facts.find(f => f.includes('ficou na mira')) ?? facts.find(f => f.includes('ganha material na casa')) ?? 'A posição piorou. Que ameaça do adversário passou despercebida?';
-    } else if (comment.startsWith('A peça mudou')) {
-      comment = 'Observe como mudou o alcance da peça nessa casa.';
+      comment = facts.find(f => f.includes('ficou na mira')) ?? facts.find(f => f.includes('ganha material na casa')) ?? comment;
     }
-  }
-  if (role === 'self') {
-    comment = comment.replace(/^A peça /, 'Sua peça ').replace(/^O lance /, 'Seu lance ');
-  } else if (role === 'opponent') {
-    comment = comment.replace(/^A peça /, 'A peça adversária ').replace(/^O lance /, 'O lance do adversário ');
-    if (comment === 'O adversário tem um mate forçado.') comment = 'Agora há um mate forçado a seu favor.';
-    if (comment.startsWith('A posição piorou.')) comment = 'A posição do adversário piorou. O que mudou para você?';
   }
   const trade = facts.find(f => /troca/i.test(f));
   const attack = facts.find(f => f.startsWith('A peça ataca '));
@@ -223,9 +216,8 @@ export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = '
     else if (history?.recapture) comment = history.trade ?? 'A recaptura dá sequência à troca.';
     else if (trade) comment = trade;
     else if (attack && !['Erro grave','Erro'].includes(grade)) {
-      comment = attack.replace('A peça ataca ', role === 'self' ? 'Você ameaça ' : role === 'opponent' ? 'Eles ameaçam ' : 'A peça ataca ');
+      comment = attack;
     }
-    if (!tactic && history?.newOpening && !trade && !history.recapture) comment = history.opening!.short + '. ' + comment;
   }
   // Keep historical opening information in the thread, not on a late-game
   // tactical card where it would look like the name of the current move.

@@ -22,7 +22,15 @@ export default defineUnlistedScript(() => {
   let board: Element | null = null;
   let position: Position | undefined;
   let status = '';
+  let voiceError = '';
   let revision = 0;
+  let confirmed = -1;
+  let route = '';
+  const myTurn = () => !!position && !position.initial &&
+    player.current(seat()) === (position.fen.split(' ')[1] === 'w' ? 'white' : 'black');
+  const quiet = () => {
+    if (session && browser.runtime?.id) void browser.runtime.sendMessage({ type: boardAction, action: 'quiet' }).catch(() => {});
+  };
   let picking = false;
   let held = false;
   let dragging = false;
@@ -42,6 +50,7 @@ export default defineUnlistedScript(() => {
   }
 
   function cleanup() {
+    quiet();
     controller?.abort();
     controller = undefined;
     toasts = undefined;
@@ -50,7 +59,7 @@ export default defineUnlistedScript(() => {
     picking = dragging = held = false;
     notification?.remove();
     board = null;
-    status = xpath = '';
+    voiceError = status = xpath = '';
     position = undefined;
     player = new PlayerTracker();
   }
@@ -74,7 +83,26 @@ export default defineUnlistedScript(() => {
     const { signal } = controller;
     session = crypto.getRandomValues(new Uint32Array(4)).join('-');
     toasts = createToasts(signal, () => board);
-    const route = gameRoute(location.href);
+    route = gameRoute(location.href);
+    let since = 0;
+    let nextSearch = 0;
+    let hints = 0;
+    let lastHint = 0;
+    function think() {
+      if (busy || held || dragging || picking || !position || position.initial || !thread ||
+          confirmed !== revision || !board?.isConnected || document.hidden || !measure()) return;
+      const now = performance.now();
+      if (now < nextSearch) return;
+      const elapsed = now - since;
+      const ready = myTurn() && (!hints || now - lastHint >= 20000);
+      const level = !ready ? 0
+        : hints === 0 && elapsed >= 14000 ? 1
+        : hints === 1 && elapsed >= 36000 ? 2 : 0;
+      if (level) { hints = level; lastHint = now; }
+      nextSearch = now + (elapsed < 14000 ? 8000 : elapsed < 36000 ? 11000 : 28000);
+      void browser.runtime.sendMessage({ type: boardAction, action: 'think', session, xpath, thread, fen: position.fen, level })
+        .then(result => { if (!signal.aborted && result?.status === 'stop') cleanup(); }).catch(() => {});
+    }
     let thread = '';
     const restored = browser.runtime.sendMessage({ type: boardAction, action: 'history', xpath })
       .then(async saved => {
@@ -150,11 +178,16 @@ export default defineUnlistedScript(() => {
           }
           if (result.thread) thread = result.thread;
           if (result.status === 'reset') player.resetPosition();
+          if (!since || position?.fen !== result.position.fen) {
+            since = performance.now();
+            nextSearch = since + 6000;
+            hints = 0;
+          }
+          confirmed = version;
           position = result.position;
           uncertain = 0;
           status = 'Acompanhando o tabuleiro.';
           if (first && fresh) inform('Tabuleiro salvo. Acompanhando os lances.');
-          if (result.warning) inform(result.warning);
         } else if (result?.status === 'retry') schedule(320);
         else if (result?.status === 'stop') cleanup();
         else if (result?.status === 'access') {
@@ -185,9 +218,11 @@ export default defineUnlistedScript(() => {
       const el = locate(path);
       if (el === board && board) {
         if (needsPolling && !held && !dragging && !busy && (document.hidden || measure()) && repainted(board)) schedule(0);
+        else think();
         return;
       }
       observer.disconnect();
+      if (board) quiet();
       board = el;
       toasts?.layout();
       if (!board) { status = 'Aguardando o tabuleiro salvo.'; return; }
@@ -256,7 +291,8 @@ export default defineUnlistedScript(() => {
     }, 1000);
     signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
     pick(signal, async path => {
-      controller?.abort();
+      quiet();
+    controller?.abort();
       if (!path) return monitor(previous);
       const result = await browser.runtime.sendMessage({ type: boardAction, action: 'save', xpath: path }).catch(() => null);
       if (result?.status === 'saved') monitor(path, true);
@@ -282,17 +318,23 @@ export default defineUnlistedScript(() => {
       case 'xc:measure':
         respond(message.revision === revision ? measure() ?? null : null);
         break;
+      case 'xc:current':
+        respond(!!board?.isConnected && session === message.session && position?.fen === message.fen &&
+          gameRoute(location.href) === route && !picking && !held && !dragging &&
+          (!message.hint || (confirmed === revision && myTurn() && !!measure())));
+        break;
       case 'xc:perspective':
         if (board && session === message.session) {
-          respond(player.confirm(message.mover, message.lan, seat(), message.speak, performance.now()));
+          respond(player.confirm(message.mover, message.lan, seat(), performance.now()));
         }
         break;
       case 'xc:side':
+        quiet();
         if (message.side === 'auto' || parseSide(message.side)) player.manual = parseSide(message.side);
         respond({ manual: player.manual, side: player.current(seat()) });
         break;
       case 'xc:status':
-        respond({ status, fen: position?.fen, manual: player.manual, side: player.current(seat()) });
+        respond({ status: voiceError || status, fen: position?.fen, manual: player.manual, side: player.current(seat()) });
         break;
       case 'xc:detach':
         cleanup();
@@ -304,7 +346,7 @@ export default defineUnlistedScript(() => {
         }
         break;
       case 'xc:feedback':
-        if (board && session === message.session) inform(message.text);
+        if (board && session === message.session) voiceError = message.text;
         break;
     }
   });

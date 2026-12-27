@@ -1,6 +1,6 @@
 {
   "name": "xapel-coach",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "Xapel Coach (XC) for Chrome and Brave.",
@@ -9,6 +9,7 @@
     "dev": "bun scripts/extension.mjs dev",
     "build": "bun scripts/extension.mjs build",
     "zip": "bun --bun wxt zip",
+    "test:live": "bun scripts/live-coach.mjs",
     "check": "bun --bun wxt prepare && bun --bun tsc --noEmit"
   },
   "devDependencies": {

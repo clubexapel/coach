@@ -1,3 +1,4 @@
+import { pieceLabel } from './pieces';
 import css from '../assets/coach.css?raw';
 import { browser } from 'wxt/browser';
 import type { Lesson } from './coach';
@@ -153,9 +154,9 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
       void dismiss(id);
     });
     node.append(close);
-    node.append(head, label('h3', card.title));
+    node.append(head, pieceLabel('h3', card.title.startsWith('Roque') ? 'Rei ' + card.title : card.title));
     if (card.opening) node.append(label('div', card.opening));
-    node.append(label('p', card.comment));
+    node.append(pieceLabel('p', card.comment));
     if (mascot) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 144;

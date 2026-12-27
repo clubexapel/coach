@@ -1,10 +1,10 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { access, isCurrent, reconcile, updateBadge } from '../lib/experience';
-import { installBoardWorker, selectBoard, forgetBoard, toggleNarration, restoreBoard } from '../lib/board-worker';
+import { installBoardWorker, selectBoard, forgetBoard, restoreBoard } from '../lib/board-worker';
 import { siteFor, type Target } from '../lib/site';
 
-async function chooseVoice(target: Target) {
+async function confirmTraining(target: Target) {
   const parent = await browser.windows.get((await browser.tabs.get(target.tabId)).windowId);
   const width = 424;
   const height = 540;
@@ -24,7 +24,7 @@ async function requestSite(target: Target) {
   // flow in this worker and request access within the forwarded click gesture.
   if (!await browser.permissions.request(access(target))) return 'denied';
   if (!await isCurrent(target)) return 'stale';
-  await chooseVoice(target);
+  await confirmTraining(target);
   return 'opened';
 }
 
@@ -32,15 +32,14 @@ export default defineBackground(() => {
   installBoardWorker();
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== browser.runtime.id || sender.url !== browser.runtime.getURL('/popup.html')
-      || !['xc:start', 'xc:pick', 'xc:forget', 'xc:speak', 'xc:resume'].includes(message?.type)) return;
+      || !['xc:start', 'xc:pick', 'xc:forget', 'xc:resume'].includes(message?.type)) return;
     const target = message.target;
     const site = typeof target?.pattern === 'string' && siteFor(target.pattern);
     if (!site || site.pattern !== target.pattern || !Number.isInteger(target.tabId)) return;
     const selected = { ...site, tabId: target.tabId };
     const actions = {
       'xc:start': () => requestSite(selected),
-      'xc:pick': () => selectBoard(selected, message.voice === true, message.router === true),
-      'xc:speak': () => toggleNarration(selected, message.voice === true, message.router === true),
+      'xc:pick': () => selectBoard(selected),
       'xc:forget': () => forgetBoard(selected),
       'xc:resume': () => restoreBoard(selected.tabId, selected.pattern),
     };

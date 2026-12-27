@@ -2,7 +2,7 @@ import { get } from 'idb-keyval';
 import { pathKey } from '../../lib/board';
 import { loadSettings } from '../../lib/settings';
 import { browser } from 'wxt/browser';
-import { currentTarget, experience, narrating, stop } from '../../lib/experience';
+import { currentTarget, experience, stop } from '../../lib/experience';
 import { showVersion } from '../../lib/version';
 
 showVersion();
@@ -23,7 +23,7 @@ async function init() {
   const active = await experience(target);
   document.querySelector('#host')!.textContent = target.host;
   document.querySelector('#site')!.removeAttribute('hidden');
-  document.querySelector('#state')!.textContent = active ? (active.voice ? 'Ativo com voz' : 'Ativo') : '';
+  document.querySelector('#state')!.textContent = active ? 'Treino ativo' : '';
   activate.hidden = !!active;
   const panel = document.querySelector<HTMLElement>('#board')!;
   panel.hidden = !active;
@@ -33,18 +33,7 @@ async function init() {
     const pick = document.querySelector<HTMLButtonElement>('#pick')!;
     const settings = await loadSettings().catch(() => undefined);
     const configured = !!settings?.displayName && !!settings.elevenLabsApiKey;
-    const ready = narrating(active) && configured;
-    const narrator = document.querySelector<HTMLInputElement>('#narrate')!;
-    narrator.checked = ready;
-    narrator.disabled = !configured;
-    narrator.onchange = async () => {
-      narrator.disabled = true;
-      const result = await browser.runtime.sendMessage({
-        type: 'xc:speak', target, voice: narrator.checked, router: !!settings?.openRouterApiKey,
-      }).catch(() => 'error');
-      message.textContent = result === 'updated' ? '' : 'Confira as permissões de áudio.';
-      await init();
-    };
+    pick.disabled = !configured;
     const readBoard = () => browser.tabs.sendMessage(target.tabId, { type: 'xc:status' }).catch(() => null);
     let reading = saved && await readBoard();
     if (saved && !reading) {
@@ -71,9 +60,8 @@ async function init() {
     };
     document.querySelector('#board-info')!.textContent = [
       reading?.status || (saved ? 'Procurando o tabuleiro salvo.' : 'A imagem é processada neste dispositivo.'),
-      configured ? 'Voz paga. A ElevenLabs recebe a narração.' +
-        (settings?.openRouterApiKey ? ' OpenRouter recebe histórico e avaliações em prioridade paga.' : '')
-        : 'Para ouvir os lances, configure seu nome e a chave da ElevenLabs.',
+      configured ? (active.router ? 'Voz e análise com IA. Uso pago.' : 'Voz paga e análise local.')
+        : 'Configure seu nome e a chave da ElevenLabs.',
     ].join(' ');
     document.querySelector('details')!.hidden = !saved;
     document.querySelector<HTMLInputElement>('#xpath')!.value = saved ?? '';
@@ -82,7 +70,7 @@ async function init() {
     pick.onclick = async () => {
       pick.disabled = true;
       const result = await browser.runtime.sendMessage({
-        type: 'xc:pick', target, voice: ready, router: ready && !!settings?.openRouterApiKey,
+        type: 'xc:pick', target,
       }).catch(() => 'error');
       if (result === 'attached') window.close();
       else message.textContent = result === 'denied' ? 'Permissão recusada.' : 'Recarregue a página e tente novamente.';

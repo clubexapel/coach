@@ -7,29 +7,29 @@
 
 <img src="docs/popup.png" alt="Xapel Coach popup with the Clube Xapel knight and installed version" width="384">
 
-Local recognition and engine analysis. Optional Brazilian Portuguese commentary.
+One card per move. A Brazilian Portuguese voice coach follows the game and helps when you pause.
 
 **Use XC for training, review or play that permits engine assistance.** [Lichess fair play](https://lichess.org/page/fair-play) prohibits engine analysis during human games.
 
 ## Start playing
 
-1. Open the game’s website. Click the knight, check the hostname and select **Iniciar neste site**.
-2. Allow XC to read and change that site. Denying access cancels setup.
-3. Choose **Ativar modo de voz** or **Continuar sem voz**. If the microphone is blocked, retry or continue without it.
-4. Click **Voltar ao jogo** or press Escape. The **ON** badge stays visible on enabled sites, including after a reload.
+1. Open **Configurar experiência**. Save a name and ElevenLabs key. Add OpenRouter for personalized coaching.
+2. Open a training board. Click the knight, check the hostname and select **Iniciar neste site**.
+3. Allow access to that site. Review the paid services and select **Iniciar treino**. Canceling leaves coaching off.
+4. Click **Voltar ao jogo** or press Escape. The **ON** badge marks enabled sites.
 
-<img src="docs/voice.png" alt="Optional microphone and audio setup" width="318">
+<img src="docs/voice.png" alt="Voice training confirmation and paid service disclosure" width="318">
 <img src="docs/welcome.png" alt="Xapel Coach welcome dialog with Voltar ao jogo" width="318">
 
 The welcome appears once every seven days per browser profile. Starting again sooner shows a brief confirmation. Use **Encerrar neste site** to stop and revoke the site grant. If you close setup before finishing, **Remover acesso ao site** lets you revoke access from the popup.
 
-XC remembers enabled sites, their voice preferences and the last welcome time in local IndexedDB. Voice setup tests playback availability and immediately releases the microphone. XC announces completed moves. It does not recommend moves or record the microphone.
+Voice is part of every session. XC requests audio playback and never opens the microphone. Earlier activations require fresh confirmation before paid coaching can start. Your saved settings and board selection stay local.
 
 ## Follow a board
 
 Click **Selecionar tabuleiro** in XC. Hover over the whole board. Use ↑ and ↓ to switch between nested squares. Click or press Enter to confirm. Escape cancels.
 
-<img src="docs/board.png" alt="XC board selection and narration controls" width="384">
+<img src="docs/board.png" alt="XC board selection and player color controls" width="384">
 
 XC saves the XPath for this site. Open **Dados do tabuleiro** to inspect the XPath and current FEN, or choose **Esquecer tabuleiro** to stop monitoring. **Trocar tabuleiro** replaces the selection. Ending the experience clears the selection too.
 
@@ -62,7 +62,7 @@ The [Lichess opening book](https://github.com/lichess-org/chess-openings) maps 3
 
 ### Coach feedback
 
-<img src="docs/coach.png" alt="Two Xapel Coach toasts in Brave with Stockfish grades and example commentary" width="354">
+<img src="docs/coach.png" alt="Two local Stockfish cards in Brave with piece icons and tactical facts" width="354">
 
 [Stockfish.js 19 Full](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) runs in a local worker at skill 20, with up to eight threads and 128 MB of hash. XC budgets 260 ms for a live search and up to 320 ms for a same-root verification. It uses up to 1.2 seconds between moves to refine the next baseline. New moves interrupt idle work. There is no depth ceiling. A single-threaded Lite build is the compatibility fallback. These remain time-limited evaluations.
 
@@ -71,20 +71,26 @@ XC checks legal captures, recaptures and newly opened lines to more valuable pie
 - The score is **always from White’s perspective**. Positive favors White. A move from +0.07 to +6.59 is bad for Black. M means a forced mate at the searched depth.
 - XC grades the player who moved. The engine’s top choice or a loss of up to 20 centipawns earns **Excelente**. Up to 55 earns **Bom lance**, up to 110 **Imprecisão**, up to 220 **Erro**. A larger loss earns **Erro grave**. Mate and draw use separate rules. A concession up to 150 centipawns can still earn **Bom lance** when the mover’s Stockfish win estimate stays at or above 980 per thousand and falls by at most 10 per thousand. Without WDL data, XC requires a retained lead of at least three pawns and 75% of the prior advantage.
 - The last four move cards stay until dismissed or displaced by newer moves. The stack scrolls on narrow screens. Cards survive a page reload. Click **×** to close one or press Escape while its close button has focus. Animations respect reduced motion.
-- Each card appears once in move order as soon as local analysis completes. GPT can phrase the spoken explanation differently. A verified tactical refutation goes directly to speech. Slow provider responses never block or rewrite the card. Muted mode stays local. The screenshot uses test commentary with real local engine scores.
+- Each confirmed move creates one local card. Piece icons have accessible names. The card shows the player, move, grade, opening when known, tactical fact and score. Neither the language model nor further engine searches can rewrite a published card.
 - The engine files are unmodified. See [Stockfish source and build information](public/licenses/stockfish-source.txt) and the GPLv3 license in the ZIP. Review distribution obligations before publishing.
 
-### Spoken moves
+### Voice coach
 
-Playback runs at 1.25× with pitch preserved. A new move supersedes obsolete speech that has not started. The current line can finish. Each move still receives a visual review.
+Roger explains a principle, corrects a mistake or describes a possible opposing plan. XC runs this separately from the cards. A new position cancels stale speech, including a line already playing. Playback runs at 1.25× with pitch preserved.
 
-Save your preferred name and ElevenLabs key. Turn on **Narrar lances**. The switch works independently of microphone access. Speech uses your provider credits. Turn it off to keep scanning silently.
+Stockfish keeps refining the position in short, interruptible searches. With the board visible, a confirmed position and your color known, XC can speak twice during your turn.
 
-- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) requests high reasoning and the priority tier. Priority may cost more and actual routing depends on availability. XC uses the [OpenRouter Responses API](https://openrouter.ai/docs/api_reference/responses/overview), which is stateless. Each request carries a random game session ID, the observed SAN line, the three latest coaching exchanges, opening, player perspective and current evaluation. No server-side OpenAI conversation is created. A 1.6-second model timeout or an invalid reply falls back to local coaching. The next request includes the previous spoken comment when playback completed.
+- After about **14 seconds**, expect a question or a hint. Think through the tactic first.
+- After about **36 seconds**, XC checks a Stockfish candidate against the legal moves. A capture gets a recapture check. This line goes directly to Roger. The timing excludes search and speech latency.
+- Two deep searches must agree before XC mentions a possible draw in a balanced endgame or resignation in a severely losing position. It never plays a move, offers a draw or resigns for you.
+
+Speech uses provider credits. XC limits extra prompts to two per confirmed ply, including across reloads. Further analysis on the same position stays local. Use **Encerrar neste site** to stop.
+
+- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) requests high reasoning and the priority tier. Priority may cost more and actual routing depends on availability. XC uses the [OpenRouter Responses API](https://openrouter.ai/docs/api_reference/responses/overview), which is stateless. Each request carries a random game session ID, the observed SAN line, up to four recent comments, opening, player perspective and current evaluation. No server-side OpenAI conversation is created. XC uses local wording if OpenRouter is absent, rejects the request, returns invalid text or takes longer than 3.2 seconds for a move or 5 seconds for a hint. The next request includes the previous spoken comment when playback completed.
 - [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert) receives the spoken line. XC uses **Roger — Laid-Back, Casual, Resonant**, Eleven v4, Portuguese, 50% stability, 75% similarity and MP3 at 44.1 kHz / 192 kbps. It uses your name at most once per board session and spells out squares for speech.
 - [Audio tags](https://elevenlabs.io/docs/overview/capabilities/text-to-dialogue) mark changes in delivery. An opponent’s blunder can get a chuckle. A tactical reveal can start quietly and land with emphasis. Delivering mate earns applause. Plain moves get fewer cues so the coach stays quick.
 - Only [the speech renderer](lib/delivery.ts) can insert tags. Cards, prior comments and model prompts stay clean. If the API explicitly rejects the requested format or model, XC can use 128 kbps or untagged Multilingual v2. A missing premade Roger can fall back to the matching Voice Library entry.
-- No FEN, XPath, screenshot or site URL goes to either service. Muted analysis uses neither service.
+- No FEN, XPath, screenshot or site URL goes to either service.
 
 ## Configure
 
@@ -92,11 +98,11 @@ Click the knight, then **Configurar experiência**. XC opens its settings in a b
 
 ![Xapel Coach profile and API key settings](docs/settings.png)
 
-Set a name or nickname, choose **Masculino** or **Feminino**, and enter your OpenRouter and ElevenLabs API keys. Click **Salvar alterações**. All fields are optional. Clear a key and save to remove it.
+Set a name or nickname, choose **Masculino** or **Feminino**, and enter your OpenRouter and ElevenLabs API keys. Click **Salvar alterações**. Starting requires a name and ElevenLabs key. Gender and OpenRouter are optional. Clear a key and save to remove it.
 
 XC encrypts these four values in the extension’s local IndexedDB. No sync or analytics. Saving settings makes no API calls. The encryption key lives in the same browser profile. Anyone who controls that profile can still read the settings.
 
-Development and production use separate extension IDs. Use dummy keys in development.
+Development and production have separate extension IDs. Store local integration credentials in the ignored `.env` only. Keep `.env.example` blank. The extension reads settings from the profile and never loads test credentials.
 
 ## Load it
 
@@ -117,8 +123,7 @@ The [manifest](wxt.config.ts) requires only `activeTab` in production. XC has no
 | Show the welcome | The Start button requests [`scripting`](https://developer.chrome.com/docs/extensions/reference/api/scripting) and access to the current scheme and host. The prompt runs in the worker because the browser may close the popup during approval. |
 | Remember an approved site | [Request](https://developer.chrome.com/docs/extensions/reference/api/permissions) only the selected HTTP or HTTPS host. The wildcard declarations grant nothing by themselves. |
 | Read the selected board | [`captureVisibleTab`](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab) uses temporary toolbar access. The [offscreen document](https://developer.chrome.com/docs/extensions/reference/api/offscreen) runs local image recognition and plays speech. |
-| Speak moves | Request access to `api.elevenlabs.io` and, if configured, `openrouter.ai` only on opt-in. |
-| Use the microphone | Request [`getUserMedia({ audio: true })`](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) from a visible extension page after the user opts in. Stop every track when done. |
+| Coach by voice | **Iniciar treino** requests `offscreen`, access to `api.elevenlabs.io` and, if configured, `openrouter.ai`. |
 | Run local WebAssembly | [`wasm-unsafe-eval`](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy) allows WASM in extension pages and workers. Remote scripts and JavaScript eval stay blocked. The full engine uses cross-origin isolation. The ZIP also includes the Lite fallback. |
 
 ## Develop
@@ -134,6 +139,7 @@ WXT adds `tabs`, `scripting`, localhost access and a reload worker in developmen
 | Command | Result |
 | --- | --- |
 | `bun test` | Check host matching, welcome timing, crops, move detection, player perspective, scoring and narration |
+| `bun run test:live` | Billable OpenRouter and ElevenLabs check on a synthetic opening with `OPENROUTER_API_KEY` and `ELEVENLABS_API_KEY` from `.env`. Allows 20 seconds for model diagnostics. |
 | `bun run check` | Generate WXT types and run strict TypeScript checks |
 | `bun run build` | Build for production and refresh the offline dev folder when hot reload is stopped |
 | `bun run zip` | Rebuild and write a versioned ZIP under `dist/` |

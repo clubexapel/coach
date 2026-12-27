@@ -1,11 +1,12 @@
 // All public scores use White's perspective, including Black's moves.
 export type Score = { cp: number } | { mate: number };
 interface Outcome { white: number; black: number }
-type Evaluation = { score: Score; best: string; depth: number; outcome?: Outcome };
+export type Evaluation = { score: Score; best: string; depth: number; outcome?: Outcome };
 export interface Comparison {
   before: Score;
   after: Score;
   best: boolean;
+  reply?: string;
   outcomeBefore?: Outcome;
   outcomeAfter?: Outcome;
   engine?: string;
@@ -135,6 +136,17 @@ async function run<T>(task: () => Promise<T>) {
   return result;
 }
 
+// Background searches yield immediately to confirmed moves. Reuse the
+// transposition table without letting a stale search queue behind a move.
+export function think(fen: string) {
+  const ticket = generation;
+  return run(async () => {
+    if (ticket !== generation) return;
+    const evaluation = await evaluate(fen, undefined, true);
+    if (ticket === generation) return evaluation;
+  });
+}
+
 function refine(fen: string, ticket: number) {
   if (ticket !== generation) return;
   void run(async () => {
@@ -157,14 +169,15 @@ export function compare(before: string, after: string, lan: string, terminal?: S
     const best = initial.best === lan;
     // When we already proved an off-square refutation, analyze the actual
     // move from the original root once instead of running two live searches.
-    let final = terminal ? undefined : tactic && !best ? await evaluate(before, lan) : await evaluate(after);
+    const next = terminal || (tactic && !best) ? undefined : await evaluate(after);
+    let final = terminal ? undefined : next ?? await evaluate(before, lan);
     if (capture && ticket === generation && final && !best && 'cp' in initial.score && 'cp' in final.score) {
       const score = final.score;
       const loss = (initial.score.cp - score.cp) * (before.split(' ')[1] === 'w' ? 1 : -1);
       if (loss > 55) final = await evaluate(before, lan);
     }
     return {
-      before: initial.score, after: terminal ?? final!.score, best,
+      before: initial.score, after: terminal ?? final!.score, best, reply: next?.best,
       outcomeBefore: initial.outcome, outcomeAfter: final?.outcome,
       engine: lite ? 'Lite' : 'Full · ' + threads + 'T',
       depth: Math.min(initial.depth, final?.depth ?? initial.depth),

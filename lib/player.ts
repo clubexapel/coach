@@ -86,7 +86,7 @@ export class PlayerTracker {
     return this.manual ?? site ?? (this.both ? undefined : this.inferred);
   }
 
-  confirm(mover: Side, move: string, site: Side | undefined, speak: boolean, time: number) {
+  confirm(mover: Side, move: string, site: Side | undefined, time: number) {
     const [start, end] = this.clicks;
     if (start && end && time - end.at < 8000 && time - start.at < 30000 &&
         start.square + end.square === move.slice(0, 4)) {
@@ -95,7 +95,7 @@ export class PlayerTracker {
     }
     this.clicks = [];
     const role = perspective(this.current(site), mover);
-    const useName = speak && !this.named && role !== 'opponent';
+    const useName = !this.named && role === 'self';
     if (useName) this.named = true;
     return { role, useName };
   }

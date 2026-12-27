@@ -115,3 +115,16 @@ article > div { margin: 6px 42px 0 0; font-size: 12px; font-weight: 700; color: 
 article > div + p { margin-top: 8px; }
 .compact span { font-size: 13px; }
 .compact article > div { font-size: 12px; margin: 4px 8px 0 0; }
+article svg {
+  width: 1.17em;
+  height: 1.17em;
+  vertical-align: -.22em;
+  fill: #fff;
+  stroke: #1c1916;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+h3 svg { margin-right: .12em; }
+.black h3 svg { fill: #1c1916; }
+p svg { fill: #ffdda5; }

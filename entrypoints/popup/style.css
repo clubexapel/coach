@@ -97,34 +97,4 @@ footer { padding: 0 20px 10px; }
   font: 700 13px "DM Sans", sans-serif;
   cursor: pointer;
 }
-.narration {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 700;
-  gap: 8px;
-  cursor: pointer;
-}
-#narrate {
-  appearance: none;
-  width: 43px;
-  height: 25px;
-  padding: 2px;
-  border: 2px solid;
-  border-radius: 20px;
-  background: #fff;
-  margin: 0;
-  cursor: pointer;
-}
-#narrate::before {
-  content: '';
-  display: block;
-  border-radius: 50%;
-  width: 17px;
-  height: 17px;
-  background: var(--ink);
-}
-#narrate:checked { background: var(--accent); }
-#narrate:checked::before { transform: translateX(18px); }
-#narrate:disabled { opacity: .45; cursor: default; }
+.tools strong { flex: 1; font-size: 14px; }

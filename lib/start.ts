@@ -82,7 +82,7 @@ async function notify(pattern: string, styles: string, art: Awaited<ReturnType<t
   }
 }
 
-export async function start(target: Target, voice: boolean) {
+export async function start(target: Target, router: boolean) {
   // The same profile may start multiple sites at once.
   await navigator.locks.request('xc-start', async () => {
     const show = welcomeDue(await get(welcomeKey));
@@ -96,7 +96,7 @@ export async function start(target: Target, voice: boolean) {
       args: [target.pattern, css, art],
     });
     if (!injection?.result) throw new Error('Unable to start on this site');
-    await enable(target, voice);
+    await enable(target, router);
     if (show) await set(welcomeKey, Date.now());
   });
 }

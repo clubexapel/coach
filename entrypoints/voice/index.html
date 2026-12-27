@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Modo de voz · Xapel Coach</title>
+    <title>Treino com voz · Xapel Coach</title>
     <link rel="icon" href="/icon/48.png" />
     <link rel="stylesheet" crossorigin="anonymous" href="./style.css" />
   </head>
@@ -13,17 +13,17 @@
       <div class="sound" aria-hidden="true">
         <svg viewBox="0 0 164 88" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4">
           <circle cx="82" cy="43" r="39" fill="#ff5225" stroke-width="2.5"/>
-          <rect x="75" y="21" width="14" height="29" rx="7" fill="#fcf6e8" stroke-width="3"/>
-          <path d="M68 40v3a14 14 0 0 0 28 0v-3M82 57v9m-7 0h14" stroke-width="3"/>
+          <path d="M60 36h9l13-11v36L69 50h-9z" fill="#fcf6e8" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M90 35q8 8 0 16m7-23q15 15 0 30" stroke-width="3"/>
           <path d="M5 41v5m9-13v21m9-28v35m9-24v13m100-13v13m9-24v35m9-28v21m9-13v5"/>
         </svg>
       </div>
-      <h1>Modo de <span>voz<span class="dot">?</span></span></h1>
+      <h1>Treino com <span>voz<span class="dot">.</span></span></h1>
       <p id="host"></p>
-      <p id="info">Para falar e ouvir o treinador, permita o uso do microfone e do áudio. Você também pode jogar sem voz.</p>
+      <p id="info"></p>
       <p role="status"></p>
-      <button id="voice" class="primary" type="button" disabled>Ativar modo de voz</button>
-      <button id="skip" type="button" disabled>Continuar sem voz</button>
+      <button id="voice" class="primary" type="button" disabled>Iniciar treino</button>
+      <button id="cancel" type="button">Cancelar</button>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>
