@@ -3,6 +3,7 @@ import type { Lesson } from './coach';
 // Only locally chosen cues may reach the v4 interpreter. Keep them out of
 // the coach's prose, prompt history and the compatibility speech model.
 type Cue = 'playful' | 'excited' | 'softly' | 'whispering' | 'laughing' | 'chuckling'
+  | 'slowly' | 'menacing' | 'drum roll' | 'heartbeat' | 'bell ringing'
   | 'sharp exhale' | 'gasping' | 'pause' | 'applause' | 'crowd cheering';
 interface Delivery {
   lead?: Cue;
@@ -18,16 +19,32 @@ function delivery(lesson: Lesson): Delivery {
   const own = role === 'self';
   const rival = role === 'opponent';
 
-  if (lesson.guidance && lesson.guidance.momento !== 'lance') {
-    if (lesson.guidance.decisao || lesson.guidance.ritmo === 'defesa') return { lead: 'softly', point: 'pause' };
-    if (lesson.guidance.momento === 'pista') return { lead: 'whispering' };
-    return { lead: 'playful', point: lesson.guidance.ritmo === 'iniciativa' ? 'excited' : 'pause' };
+  const guide = lesson.guidance;
+  const analysis = guide?.analise;
+  // Stage the choice and its consequence separately. Avoid laughing at
+  // a learner's mistake or treating a poisoned piece as a free gift.
+  if (analysis?.tipo === 'armadilha') {
+    return { lead: 'whispering', point: 'menacing', payoff: 'excited' };
+  }
+  if (analysis?.tipo === 'correção') {
+    return { lead: grade === 'Erro grave' ? 'sharp exhale' : 'softly', point: 'slowly', payoff: 'softly' };
+  }
+  if (guide && guide.momento !== 'lance') {
+    if (guide.decisao) return { lead: 'softly', point: 'pause' };
+    if (guide.momento === 'pista') return guide.ritmo === 'defesa'
+      ? { lead: 'slowly', point: 'softly' } : { lead: 'whispering', point: 'playful' };
+    if (/mate|sem saída/.test(lesson.comment)) return { lead: 'drum roll', point: 'excited' };
+    if (guide.ritmo === 'defesa') return { lead: 'softly', point: 'slowly' };
+    return { lead: 'playful', point: guide.ritmo === 'iniciativa' ? 'excited' : 'pause' };
   }
   if (grade === 'Xeque-mate') {
     if (own) return { lead: 'excited', end: 'applause' };
     return rival ? { lead: 'softly' } : { point: 'excited' };
   }
-  if (grade === 'Empate') return { point: 'softly' };
+  if (grade === 'Empate') return { lead: 'softly', point: 'pause' };
+  if (analysis?.tipo === 'resposta' && analysis.linha[0]?.endsWith(', mate')) {
+    return { lead: 'heartbeat', point: 'excited' };
+  }
   if (grade === 'Erro grave' || grade === 'Erro') {
     if (rival && grade === 'Erro grave') {
       // Reserve laughter for a major opposing slip, never the learner.
@@ -37,18 +54,21 @@ function delivery(lesson: Lesson): Delivery {
     return { lead: grade === 'Erro grave' && own ? 'sharp exhale' : undefined, point: 'softly' };
   }
   if (tactic) return { lead: 'playful', point: 'whispering', payoff: 'excited' };
-  if (grade === 'Imprecisão') return { point: 'softly' };
+  if (grade === 'Imprecisão') return { lead: 'softly', point: 'slowly' };
   if (san.includes('=')) return { lead: 'gasping', point: 'excited', end: own ? 'crowd cheering' : undefined };
-  if (history?.recapture || history?.trade) return { point: 'playful' };
-  if (history?.newOpening) return { lead: 'playful', point: 'pause' };
-  if (san.endsWith('+')) return { point: 'excited' };
-  if (grade === 'Excelente' && own) return { point: 'excited' };
-  if (rival && /ameaça|ataca|na mira/i.test(lesson.comment)) return { point: 'whispering' };
+  if (san.endsWith('+')) return rival ? { lead: 'gasping', point: 'softly' } : { lead: 'excited', point: 'playful' };
+  if (history?.recapture || history?.trade) return { lead: 'playful', point: 'slowly' };
+  if (history?.newOpening) return { lead: 'bell ringing', point: 'playful' };
+  if (grade === 'Excelente' && own) return { lead: 'excited', point: 'playful' };
+  if (guide?.ritmo === 'defesa') return { lead: 'softly', point: 'slowly' };
+  if (rival && /ameaça|ataca|na mira|xeque/i.test(lesson.comment)) return { lead: 'whispering', point: 'excited' };
+  if (guide?.ritmo === 'iniciativa') return { lead: 'playful', point: 'excited' };
 
-  // Vary ordinary plies without making every quiet move a celebration.
-  if (line.length % 4 === 0) return { lead: 'playful' };
-  if (line.length % 4 === 2) return { point: 'softly' };
-  return {};
+  const styles: Delivery[] = [
+    { lead: 'playful', point: 'pause' }, { lead: 'softly', point: 'playful' },
+    { lead: 'slowly', point: 'excited' }, { lead: 'playful', point: 'softly' },
+  ];
+  return styles[line.length % styles.length]!;
 }
 
 const files = ['á', 'bê', 'cê', 'dê', 'é', 'efe', 'gê', 'agá'];
@@ -66,9 +86,24 @@ export function spokenLesson(name: string, lesson: Lesson, expressive = false) {
   const address = lesson.role === 'opponent' ? '' : clean(name);
   if (lesson.guidance) {
     const line = clean(lesson.comment);
-    const body = address ? address + ', ' + line.replace(/^./, c => c.toLowerCase()) : line;
-    const directed = tags.lead && tags.point ? body.replace(/([,!.?])\s+/, '$1 ' + cue(tags.point)) : body;
-    return cue(tags.lead ?? tags.point) + pronounce(directed) + (tags.end ? ' [' + tags.end + ']' : '');
+    // Direct the actual clauses, never the comma after the player's name.
+    // A second boundary can carry the payoff of a three-part tactic.
+    const phrase = address ? line.replace(/^./, c => c.toLowerCase()) : line;
+    const breaks = [...phrase.matchAll(/(?<=[.!?;,])\s+|\s+(?=mas |porque |então |assim |para |se |com xeque|e (?:ganha|ameaça|ataca|toma|dá) )/gi)]
+      .filter(m => m.index >= 7 && phrase.length - m.index >= 6);
+    const sentences = breaks.filter(m => /[.!?;]/.test(phrase[m.index - 1]!));
+    const points = sentences.length >= 2 || (!tags.payoff && sentences.length) ? sentences : breaks;
+    const first = points[0]?.index;
+    const last = points.at(-1)?.index;
+    let directed = phrase;
+    if (tags.payoff && last !== undefined && first !== undefined && last - first >= 7) {
+      directed = directed.slice(0, last) + ' ' + cue(tags.payoff) + directed.slice(last + 1);
+    }
+    if (tags.point && first !== undefined) {
+      directed = directed.slice(0, first) + ' ' + cue(tags.point) + directed.slice(first + 1);
+    }
+    return cue(tags.lead ?? tags.point) + (address ? address + ', ' : '') +
+      pronounce(directed) + (tags.end ? ' [' + tags.end + ']' : '');
   }
   const announcement = clean(lesson.announcement);
   const move = address ? announcement.replace(/^./, c => c.toLowerCase()) : announcement;

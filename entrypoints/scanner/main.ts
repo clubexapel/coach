@@ -3,7 +3,8 @@ import { browser } from 'wxt/browser';
 import { advance, type Position } from '../../lib/moves';
 import { turnInfo, lessonFor, type Lesson, type Turn } from '../../lib/coach';
 import { coachMove, coachPause } from '../../lib/trainer';
-import { compare, prime, think, type Evaluation } from '../../lib/stockfish';
+import { offeredCaptures } from '../../lib/lines';
+import { compare, probeCaptures, prime, think, type Evaluation } from '../../lib/stockfish';
 import { finalizeLesson, prepareSpeech, playSpeech } from '../../lib/narration';
 import type { History } from '../../lib/games';
 
@@ -32,6 +33,7 @@ interface Session {
   session: string;
   lifetime: AbortController;
   pending?: AbortController;
+  speaking?: { move: string; comment: string };
   publishing: Promise<void>;
   sample?: { fen: string; evaluation: Evaluation };
 }
@@ -53,7 +55,7 @@ function sessionFor({ tabId, session, history }: Context) {
   return state;
 }
 
-function speak(job: Job | Pause, state: Session, lesson: Promise<Lesson | undefined>) {
+function speak(job: Job | Pause, state: Session, lesson: (signal: AbortSignal) => Promise<Lesson | undefined>) {
   const { tabId, documentId, session, gameKey, history, id } = job;
   const hint = 'level' in job;
   const fen = hint ? job.fen : job.turn.after;
@@ -65,8 +67,15 @@ function speak(job: Job | Pause, state: Session, lesson: Promise<Lesson | undefi
     return await browser.runtime.sendMessage({ type: 'xc:current', tabId, documentId, session, fen, hint });
   };
   const prepare = async () => {
-    const local = await lesson;
+    const local = await lesson(current);
     if (!local || !await valid()) return;
+    // An overlapping move may arrive before the previous sentence has
+    // finished and been committed to the game's conversation.
+    if (state.speaking && local.history) {
+      const recent = [...local.history.recent];
+      if (recent.at(-1)?.move === state.speaking.move) recent.pop();
+      local.history = { ...local.history, recent: [...recent, state.speaking].slice(-4) };
+    }
     const spoken = await finalizeLesson(local, current, job.useRouter);
     if (!await valid()) return;
     const audio = await prepareSpeech(spoken, current, !hint && job.useName);
@@ -76,9 +85,16 @@ function speak(job: Job | Pause, state: Session, lesson: Promise<Lesson | undefi
   void prepare().then(clip => {
     if (!clip || current.aborted) return;
     const play = async () => {
-      if (!await valid()) return;
-      await playSpeech(clip.audio, current);
-      if (!current.aborted) {
+      if (!await valid() || current.aborted) return;
+      // New moves supersede queued work, never a sentence already on air.
+      const lifetime = state.lifetime.signal;
+      state.speaking = { move: history.line.at(-1) ?? '', comment: clip.comment };
+      try {
+        await playSpeech(clip.audio, lifetime);
+      } finally {
+        state.speaking = undefined;
+      }
+      if (!lifetime.aborted) {
         void browser.runtime.sendMessage({ type: 'xc:audio-status', tabId, documentId, session, text: '' }).catch(() => {});
         void browser.runtime.sendMessage({ type: 'xc:spoken', gameKey, thread: history.thread, id, hint,
           comment: clip.comment }).catch(() => {});
@@ -108,13 +124,20 @@ function review(job: Job) {
   state.publishing = state.publishing.then(async () => {
     const { lesson } = await local;
     if (state.lifetime.signal.aborted) return;
-    const { role, side, title, grade, change, comment, opening, engine } = lesson;
+    const { role, side, title, grade, change, scores, comment, opening, engine } = lesson;
     await browser.runtime.sendMessage({
       type: 'xc:coach', tabId, documentId, session, id, gameKey, thread: history.thread,
-      card: { role, side, title, grade, change, comment, opening, engine },
+      card: { role, side, title, grade, change, scores, comment, opening, engine },
     });
   }).catch(() => {});
-  speak(job, state, local.then(({ scores, lesson }) => coachMove(lesson, turn, scores)));
+  speak(job, state, async signal => {
+    const { scores, lesson } = await local;
+    signal.throwIfAborted();
+    const captures = job.role === 'opponent' ? offeredCaptures(turn, scores) : [];
+    const probe = captures.length ? await probeCaptures(turn.after, captures, signal).catch(() => undefined) : undefined;
+    signal.throwIfAborted();
+    return coachMove(lesson, turn, scores, probe);
+  });
 }
 
 function reconsider(job: Pause) {
@@ -126,7 +149,7 @@ function reconsider(job: Pause) {
     state.sample = { fen, evaluation };
     if (level) return coachPause(fen, job.history, level, evaluation, prior);
   }).catch(() => undefined);
-  if (level) speak(job, state, search);
+  if (level) speak(job, state, () => search);
 }
 
 function recognize(placement: string, before?: Position) {

@@ -1,3 +1,4 @@
+import { analyzeLine, candidate, continuation, reason, replay, type Analysis } from './lines';
 import { Chess, type Move } from 'chess.js';
 import { scoreLabel, type Lesson, type Turn } from './coach';
 import type { History } from './games';
@@ -7,6 +8,7 @@ type Tempo = 'calma' | 'iniciativa' | 'defesa' | 'desenvolvimento' | 'técnica';
 type Moment = 'lance' | 'pista' | 'plano';
 export interface Guidance {
   momento: Moment;
+  analise?: Analysis;
   fase: string;
   ritmo: Tempo;
   saldoMaterial?: number;
@@ -19,33 +21,24 @@ export interface Guidance {
 const names = { p: 'peão', b: 'bispo', n: 'cavalo', r: 'torre', q: 'dama', k: 'rei' };
 const values = { p: 1, b: 3, n: 3, r: 5, q: 9, k: 0 };
 
-function candidate(move: Move) {
-  if (move.isKingsideCastle()) return 'roque pequeno';
-  if (move.isQueensideCastle()) return 'roque grande';
-  const promotion = move.promotion ? ', promovendo a ' + names[move.promotion] : '';
-  const origin = /^[KQRBN][a-h1-8](?:x|[a-h])/.test(move.san) ? ' de ' + move.from : '';
-  const takes = move.captured ? ' tomando ' + article(move.captured) + ' em ' : ' em ';
-  return names[move.piece] + origin + takes + move.to + promotion;
-}
-
-function article(piece: Move['piece']) {
-  return (piece === 'q' || piece === 'r' ? 'a ' : 'o ') + names[piece];
-}
-
 function recapture(move: Move) {
   return new Chess(move.after).moves({ verbose: true }).some(m => m.to === move.to && m.captured);
 }
 
-function practical(move: Move) {
+function practical(move: Move, pv?: string[]) {
   if (move.isKingsideCastle() || move.isQueensideCastle()) return 'Considere o ' + candidate(move) + ' para proteger o rei.';
   const after = new Chess(move.after);
   if (after.isCheckmate()) return 'Calcule ' + candidate(move) + '. Veja como o rei fica sem saída.';
   if (after.inCheck()) return 'Considere ' + candidate(move) + ' com xeque. Como eles vão responder?';
+  const [, reply, third] = pv?.[0] === move.lan ? replay(move.before, pv) : [];
+  if (reply && third && (!move.captured || recapture(move))) {
+    return 'Calcule ' + candidate(move) + '. ' + continuation(reply, third);
+  }
   if (move.captured) {
     const idea = recapture(move) ? 'Calcule a recaptura.' : 'Não há recaptura imediata nessa casa.';
     return 'Considere ' + candidate(move) + '. ' + idea;
   }
-  return 'Calcule ' + candidate(move) + '. Qual seria a resposta mais forte deles?';
+  return 'Calcule ' + candidate(move) + '. ' + (reason(move) || 'Qual seria a resposta mais forte deles?');
 }
 
 function relative(score: Score, sign: number) {
@@ -85,7 +78,7 @@ function principle(guide: ReturnType<typeof situation>, reply?: Move) {
   }
 }
 
-export function coachMove(local: Lesson, turn: Turn, scores?: Comparison): Lesson {
+export function coachMove(local: Lesson, turn: Turn, scores?: Comparison, probe?: Evaluation): Lesson {
   if (turn.terminal || turn.tactic) return local;
   const board = new Chess(turn.after);
   const rival = local.role === 'opponent';
@@ -95,7 +88,9 @@ export function coachMove(local: Lesson, turn: Turn, scores?: Comparison): Lesso
   const error = ['Erro grave', 'Erro', 'Imprecisão'].includes(local.grade);
   const attack = turn.facts.find(f => f.startsWith('A peça ataca'));
   let idea = local.comment;
-  if (local.role === 'neutral') idea = local.announcement + ' ' + local.comment;
+  const analise = analyzeLine(local, turn, scores, probe);
+  if (analise) idea = analise.fala;
+  else if (local.role === 'neutral') idea = local.announcement + ' ' + local.comment;
   else if (rival && position.emXeque) idea = 'Eles deram xeque. Compare as defesas antes de responder.';
   else if (!rival && error) idea = 'Respire. ' + (local.comment.includes('na mira') ? local.comment : 'Revise a ameaça que esse lance permitiu.');
   else if (attack) idea = attack.replace('A peça ataca', rival ? 'Eles pressionam' : 'Você pressiona');
@@ -107,7 +102,7 @@ export function coachMove(local: Lesson, turn: Turn, scores?: Comparison): Lesso
   else if (rival) idea = principle(position, reply);
   else if (position.emXeque) idea = 'Seu xeque ganha tempo para coordenar as peças.';
   else if (idea.startsWith('A peça mudou')) idea = 'Agora observe como eles podem responder.';
-  const guidance: Guidance = { ...position, momento: 'lance', ideia: idea, opcao: reply && candidate(reply) };
+  const guidance: Guidance = { ...position, analise, momento: 'lance', ideia: idea, opcao: reply && candidate(reply) };
   return { ...local, guidance, comment: idea };
 }
 
@@ -133,7 +128,7 @@ export function coachPause(fen: string, history: History, level: 1 | 2, current:
   const idea = choice === 'empate' ? 'O final segue equilibrado. Vale considerar uma proposta de empate.'
     : choice === 'abandono' ? 'A desvantagem é decisiva. Se preferir, considere abandonar e revisar a partida.'
     : level === 1 ? principle(position, reply)
-    : practical(reply);
+    : practical(reply, current.pv);
   return {
     role: 'opponent', side: sign === 1 ? 'Pretas' : 'Brancas', title: '', announcement: '',
     grade: 'Sem avaliação', change: scoreLabel(current.score), history, opening: history.opening?.short,

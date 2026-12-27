@@ -13,36 +13,61 @@ const libraryRoger = 'XAezqB2SuTKEhjCMe7Oy';
 const stability = 0.5;
 const similarity = 0.75;
 
-const instructions = `Você é o treinador pessoal de xadrez do aluno. Fale em português brasileiro natural, com 6 a 15 palavras.
-Dê UMA ideia útil em voz alta. Não leia o cartão, nem repita nota, lance, nome ou fala anterior.
-Continue o raciocínio do histórico. Avaliação positiva favorece brancas. Saldo material é do aluno.
-No lance do aluno, use "você", ensine a causa ou o princípio e corrija erros com calma.
-No lance adversário use "eles", explique a intenção provável como hipótese baseada em fatos, sem ler mentes.
-Autor desconhecido: mencione só a cor. Não confunda recaptura com peça perdida. Cite aberturas apenas se identificadas.
-Em "pista", o aluno está pensando. Faça uma pergunta concreta, sem revelar lance nem repetir a explicação anterior.
-Sem variantes. Não sugira um lance concreto. O motor local cuida disso.
-Ajuste o tom ao ritmo. Com iniciativa, encoraje precisão e agressividade. Sob pressão, ajude a respirar e reorganizar.
-Não invente peças, casas, ameaças ou jogadas. Nunca sugira empate ou abandono. Retorne só a fala, sem marcação.`;
+const instructions = `Você é o treinador de xadrez do aluno. Português brasileiro falado. Seja incisivo, preciso e breve.
+Dê um plano para vencer, com uma causa concreta. Evite conselhos genéricos. Não leia a nota nem repita a última fala.
+Avaliação positiva favorece brancas. Saldo material é do aluno. Quem acabou de jogar é o autor. A linha começa com a OUTRA cor.
+Se houver treino.analise, explique a linha calculada em duas frases curtas, idealmente 16 a 22 palavras. Inclua as casas de alvos.
+Use a ação da fala de referência. Explique POR QUE funciona: defensor que sai, linha aberta, ameaça ou troca concreta.
+Em resposta, indique o primeiro lance para o aluno. Em continuação, diga o que eles podem fazer e como responder se acontecer.
+Em correção, mostre como eles podem punir o erro e como resistir. Uma alternativa anterior só cabia antes.
+Em armadilha, explique por que NÃO tomar, a punição de seAceitar e o lance melhor da linha principal. Não confunda as linhas.
+Não trate possibilidades como certezas. Use só as peças, casas e lances verificados. Não invente uma intenção, vantagem, mate ou ganho.
+Sem análise, use até 15 palavras. Para autor desconhecido, mencione só a cor. Não confunda recaptura com perda de peça.
+Em "pista", faça uma pergunta específica, sem revelar a jogada. Se citar uma abertura, use só a identificada.
+Com iniciativa, explore a fraqueza. Sob pressão, seja firme e calmo. Não sugira abandono ou empate.
+Sem notação SAN, nomes, aspas, tags ou números de avaliação. Retorne só a fala.`;
 
 export function validComment(text: unknown, lesson: Lesson): text is string {
-  if (typeof text !== 'string' || text.length < 12 || text.length > 132 ||
-      text.split(/\s+/).length > 17 || /[<>\[\]{}*#\n\r]|https?:|\d[.,]\d|[+-]\d/i.test(text)) return false;
+  const analysis = lesson.guidance?.analise;
+  if (typeof text !== 'string' || text.length < 12 || text.length > (analysis ? 215 : 132) ||
+      text.split(/\s+/).length > (analysis ? 34 : 17) || /[<>\[\]{}*#\n\r]|https?:|\d[.,]\d|[+-]\d/i.test(text)) return false;
   if (lesson.role === 'neutral' && /(?:você|\bseu lance|\bsua peça|\bteu lance)/i.test(text)) return false;
   if (lesson.role === 'opponent' && /(?:você (?:jogou|moveu|levou|errou|fez)|\bseu lance)/i.test(text)) return false;
-  if (lesson.history?.recapture || lesson.facts.some(f => /troca/i.test(f)) ||
-      !lesson.facts.some(f => f.includes('ganha material na casa'))) {
+  if (analysis?.tipo !== 'armadilha' && (lesson.history?.recapture || lesson.facts.some(f => /troca/i.test(f)) ||
+      !lesson.facts.some(f => f.includes('ganha material na casa')))) {
     if (/pendurad|sem defesa|desprotegid|de graça|entregou/i.test(text)) return false;
   }
   if (/(abertura|gambito|siciliana|italiana|espanhola)/i.test(text) && !lesson.opening) return false;
   if (lesson.facts.some(f => f.startsWith('Não há recaptura')) && /retom|recaptur|troca/i.test(text)) return false;
   const guide = lesson.guidance;
-  const facts = [lesson.announcement, ...lesson.facts, guide?.opcao, guide?.ideia].join(' ');
+  const facts = [lesson.announcement, ...lesson.facts, guide?.opcao, guide?.ideia, analysis?.motivo,
+    ...(analysis?.linha ?? []), ...(analysis?.seAceitar ?? []), analysis?.alternativaAnterior].join(' ');
+  if (analysis) {
+    const words = text.toLowerCase();
+    const squares: string[] = words.match(/\b[a-h][1-8]\b/g) ?? [];
+    if (!analysis.alvos.every(s => squares.includes(s)) || /\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8]\b/.test(text)) return false;
+    // Allow the reason behind a verified line, never a new destination
+    // introduced by the model or a different move taken from the history.
+    for (const match of words.matchAll(/\b(?:jogue|leve|mova|avance|recue) (?:o |a )?(peão|bispo|cavalo|torre|dama|rei) (?:de [a-h][1-8] )?(?:para|a|em|pra) ([a-h][1-8])\b/g)) {
+      const [, piece, square] = match;
+      const own = analysis.tipo === 'resposta' || analysis.tipo === 'armadilha' ? 0 : 1;
+      const allowed = analysis.linha.filter((_, i) => i % 2 === own);
+      if (!allowed.some(step => step.includes('· ' + piece + ' de ') && step.includes('para ' + square))) return false;
+    }
+    if (analysis.tipo === 'armadilha') {
+      if (!/(se |não |evite |recuse )/.test(words) || !/(mate|xeque|perde|ganha|ameaça|abre|ataca|cai|leva|permite|expõe|deixa|entra)/.test(words)) return false;
+      if (analysis.fala.includes('mate') && !words.includes('mate')) return false;
+      if (/(aceite|capture|pegue|tome|coma)\b/.test(words.replace(/não (tome|pegue|capture|aceite|coma)/g, ''))) return false;
+    }
+    if (analysis.tipo === 'continuação' && !/(?:se |caso |pode|talvez|possível)/.test(words)) return false;
+    if (/(?:sacrifício|sacrificar|sacrificaram)/.test(words) && analysis.tipo !== 'armadilha') return false;
+  }
   if (/abandon|desist|rend[aie]|empate|empatad|entregue a partida|jogue a toalha|resign/i.test(text)) return false;
   if (guide?.momento === 'pista' && /\b[a-h][1-8]\b/i.test(text)) return false;
   if (guide?.momento === 'pista' && !text.endsWith('?')) return false;
-  if (guide && /\b(jogue|mova|avance|recue|capture|responda|experimente|tente)\b/i.test(text)) return false;
+  if (guide && !analysis && /\b(jogue|mova|avance|recue|capture|responda|experimente|tente)\b/i.test(text)) return false;
   if (lesson.history?.recent.some(p => p.comment === text)) return false;
-  if (/(?:\b(?:jogue|mova|avance|recue|capture|responda|experimente|considere|tente|calcule)\b)[^.!?]*\b[a-h][1-8]\b/i.test(text) &&
+  if (!analysis && /(?:\b(?:jogue|mova|avance|recue|capture|responda|experimente|considere|tente|calcule)\b)[^.!?]*\b[a-h][1-8]\b/i.test(text) &&
       (!guide?.opcao || !text.toLowerCase().includes(guide.opcao))) return false;
   if ((text.match(/\b[a-h][1-8]\b/gi) ?? []).some(s => !facts.includes(s.toLowerCase()))) return false;
   if (/(excelente|ótimo lance|bom lance|parabéns)/i.test(text) && !['Excelente', 'Bom lance', 'Xeque-mate'].includes(lesson.grade)) return false;
@@ -67,6 +92,8 @@ export function requestFor(lesson: Lesson) {
         partida: game?.line.join(' '), abertura: game?.opening, novaAbertura: game?.newOpening,
         recaptura: game?.recapture, troca: game?.trade,
         treino: lesson.guidance,
+        corAluno: lesson.role === 'neutral' ? undefined : lesson.role === 'self' ? lesson.side
+          : lesson.side === 'Brancas' ? 'Pretas' : 'Brancas',
         autor: { self: 'aluno', opponent: 'adversário', neutral: 'desconhecido' }[lesson.role],
         corDoLance: lesson.side, lance: lesson.announcement, classificacao: lesson.grade,
         avaliacaoBrancas: lesson.change, fatos: lesson.facts, observacao: lesson.comment,
@@ -75,7 +102,7 @@ export function requestFor(lesson: Lesson) {
   };
 }
 
-export async function wording(lesson: Lesson, key: string, signal: AbortSignal, timeout = lesson.guidance?.momento === 'lance' ? 3200 : 5000) {
+export async function wording(lesson: Lesson, key: string, signal: AbortSignal, timeout = lesson.guidance?.analise ? 4400 : lesson.guidance?.momento === 'lance' ? 3200 : 5000) {
   const response = await fetch(routerHost + '/api/v1/responses', {
     method: 'POST', redirect: 'error', credentials: 'omit',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -178,19 +205,28 @@ export async function playSpeech(clip: Blob, signal: AbortSignal) {
   const audio = new Audio(url);
   audio.preservesPitch = true;
   audio.playbackRate = 1.25;
-  const limit = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+  // Time out a stalled media element, not a long but healthy sentence.
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   let cancel: () => void = () => {};
   try {
-    limit.throwIfAborted();
+    signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       audio.onended = () => resolve();
       audio.onerror = () => reject(new Error('Não foi possível reproduzir o áudio.'));
-      cancel = () => reject(limit.reason);
-      limit.addEventListener('abort', cancel, { once: true });
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      const progress = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => reject(new Error('Audio stalled')), 20000);
+      };
+      audio.ontimeupdate = progress;
+      progress();
       audio.play().catch(reject);
     });
   } finally {
-    limit.removeEventListener('abort', cancel);
+    clearTimeout(watchdog);
+    audio.ontimeupdate = null;
+    signal.removeEventListener('abort', cancel);
     audio.pause();
     URL.revokeObjectURL(url);
   }

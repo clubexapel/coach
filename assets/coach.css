@@ -1,6 +1,7 @@
 :host { all: initial !important; }
 aside {
   position: fixed;
+  left: 14px;
   z-index: 2147483647;
   margin: 0;
   pointer-events: none;
@@ -128,3 +129,5 @@ article svg {
 h3 svg { margin-right: .12em; }
 .black h3 svg { fill: #1c1916; }
 p svg { fill: #ffdda5; }
+footer { gap: 5px; flex-wrap: wrap; }
+footer strong { margin-left: auto; white-space: nowrap; }

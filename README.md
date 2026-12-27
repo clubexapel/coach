@@ -62,21 +62,25 @@ The [Lichess opening book](https://github.com/lichess-org/chess-openings) maps 3
 
 ### Coach feedback
 
-<img src="docs/coach.png" alt="Two local Stockfish cards in Brave with piece icons and tactical facts" width="354">
+<img src="docs/coach.png" alt="Two Stockfish cards to the left of the chessboard in Brave" width="800">
 
 [Stockfish.js 19 Full](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) runs in a local worker at skill 20, with up to eight threads and 128 MB of hash. XC budgets 260 ms for a live search and up to 320 ms for a same-root verification. It uses up to 1.2 seconds between moves to refine the next baseline. New moves interrupt idle work. There is no depth ceiling. A single-threaded Lite build is the compatibility fallback. These remain time-limited evaluations.
 
 XC checks legal captures, recaptures and newly opened lines to more valuable pieces. A geometric attack alone cannot establish a material loss. For example, a pawn can be tactically safe if capturing it uncovers a queen. The grade still comes from Stockfish. A tactical idea can be sound even when another move scores higher.
 
-- The score is **always from White’s perspective**. Positive favors White. A move from +0.07 to +6.59 is bad for Black. M means a forced mate at the searched depth.
+- Each card shows **one score**, the evaluation immediately after that move, from your side. Positive favors you. Negative favors your opponent. M means a forced mate at the searched depth. Later searches leave earlier cards alone. Until your side is known, the footer uses White’s perspective. Choosing a color updates the visible scores immediately.
 - XC grades the player who moved. The engine’s top choice or a loss of up to 20 centipawns earns **Excelente**. Up to 55 earns **Bom lance**, up to 110 **Imprecisão**, up to 220 **Erro**. A larger loss earns **Erro grave**. Mate and draw use separate rules. A concession up to 150 centipawns can still earn **Bom lance** when the mover’s Stockfish win estimate stays at or above 980 per thousand and falls by at most 10 per thousand. Without WDL data, XC requires a retained lead of at least three pawns and 75% of the prior advantage.
-- The last four move cards stay until dismissed or displaced by newer moves. The stack scrolls on narrow screens. Cards survive a page reload. Click **×** to close one or press Escape while its close button has focus. Animations respect reduced motion.
+- The last four move cards stay on the left until dismissed or displaced by newer moves. When space is tight, the stack switches to a compact, scrollable layout above or below the board. Cards survive a page reload. Click **×** to close one or press Escape while its close button has focus. Animations respect reduced motion.
 - Each confirmed move creates one local card. Piece icons have accessible names. The card shows the player, move, grade, opening when known, tactical fact and score. Neither the language model nor further engine searches can rewrite a published card.
 - The engine files are unmodified. See [Stockfish source and build information](public/licenses/stockfish-source.txt) and the GPLv3 license in the ZIP. Review distribution obligations before publishing.
 
 ### Voice coach
 
-Roger explains a principle, corrects a mistake or describes a possible opposing plan. XC runs this separately from the cards. A new position cancels stale speech, including a line already playing. Playback runs at 1.25× with pitch preserved.
+Roger explains a principle, corrects a mistake or describes a possible opposing plan. XC runs this separately from the cards. A move cancels outdated requests and clips waiting to play. A sentence already playing finishes, even if you move again. Stopping training or changing games silences the session. Playback runs at 1.25× with pitch preserved.
+
+XC replays up to six moves of the Stockfish principal variation with chess.js. For an opponent’s offer the engine declines, it can spend another 320 ms comparing the best legal capture on the same position. This extra search runs separately from the card. The coach distinguishes a missed alternative from a reply you can play now.
+
+For example, a bishop on a4 looks free. If the rook on a1 takes it, a black rook can give mate on e1. In the test position, advancing the f-pawn to f3 instead gives the king a flight square on f2.
 
 Stockfish keeps refining the position in short, interruptible searches. With the board visible, a confirmed position and your color known, XC can speak twice during your turn.
 
@@ -86,9 +90,9 @@ Stockfish keeps refining the position in short, interruptible searches. With the
 
 Speech uses provider credits. XC limits extra prompts to two per confirmed ply, including across reloads. Further analysis on the same position stays local. Use **Encerrar neste site** to stop.
 
-- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) requests high reasoning and the priority tier. Priority may cost more and actual routing depends on availability. XC uses the [OpenRouter Responses API](https://openrouter.ai/docs/api_reference/responses/overview), which is stateless. Each request carries a random game session ID, the observed SAN line, up to four recent comments, opening, player perspective and current evaluation. No server-side OpenAI conversation is created. XC uses local wording if OpenRouter is absent, rejects the request, returns invalid text or takes longer than 3.2 seconds for a move or 5 seconds for a hint. The next request includes the previous spoken comment when playback completed.
+- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) requests high reasoning and the priority tier. Priority may cost more and actual routing depends on availability. XC uses the [OpenRouter Responses API](https://openrouter.ai/docs/api_reference/responses/overview), which is stateless. Each request carries a random game session ID, the observed SAN line, up to four recent comments, opening, player perspective, current evaluation and verified continuations when available. No server-side OpenAI conversation is created. XC uses local wording if OpenRouter is absent, rejects the request, returns invalid text or takes longer than 3.2 seconds for a simple move, 4.4 seconds for a calculated line or 5 seconds for a hint. The next request can include the sentence still playing.
 - [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert) receives the spoken line. XC uses **Roger — Laid-Back, Casual, Resonant**, Eleven v4, Portuguese, 50% stability, 75% similarity and MP3 at 44.1 kHz / 192 kbps. It uses your name at most once per board session and spells out squares for speech.
-- [Audio tags](https://elevenlabs.io/docs/overview/capabilities/text-to-dialogue) mark changes in delivery. An opponent’s blunder can get a chuckle. A tactical reveal can start quietly and land with emphasis. Delivering mate earns applause. Plain moves get fewer cues so the coach stays quick.
+- [Audio tags](https://elevenlabs.io/docs/overview/capabilities/text-to-dialogue) mark changes in delivery. An opponent’s blunder can get a chuckle. A trap can shift from a whisper to a warning and then an emphatic alternative. Roger can slow down for a correction and mark an opening with a bell. Delivering mate earns applause. Plain moves get fewer cues so the coach stays quick.
 - Only [the speech renderer](lib/delivery.ts) can insert tags. Cards, prior comments and model prompts stay clean. If the API explicitly rejects the requested format or model, XC can use 128 kbps or untagged Multilingual v2. A missing premade Roger can fall back to the matching Voice Library entry.
 - No FEN, XPath, screenshot or site URL goes to either service.
 

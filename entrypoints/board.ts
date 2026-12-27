@@ -110,6 +110,7 @@ export default defineUnlistedScript(() => {
         position = saved.position;
         thread = saved.thread;
         await toasts?.ready;
+        if (!signal.aborted) toasts?.setSide(player.current(seat()));
         if (!signal.aborted) for (const item of saved.cards) toasts?.show(item.id, item.card);
       }).catch(() => {});
     let timer = 0;
@@ -222,7 +223,6 @@ export default defineUnlistedScript(() => {
         return;
       }
       observer.disconnect();
-      if (board) quiet();
       board = el;
       toasts?.layout();
       if (!board) { status = 'Aguardando o tabuleiro salvo.'; return; }
@@ -325,12 +325,15 @@ export default defineUnlistedScript(() => {
         break;
       case 'xc:perspective':
         if (board && session === message.session) {
-          respond(player.confirm(message.mover, message.lan, seat(), performance.now()));
+          const perspective = player.confirm(message.mover, message.lan, seat(), performance.now());
+          toasts?.setSide(player.current(seat()));
+          respond(perspective);
         }
         break;
       case 'xc:side':
         quiet();
         if (message.side === 'auto' || parseSide(message.side)) player.manual = parseSide(message.side);
+        toasts?.setSide(player.current(seat()));
         respond({ manual: player.manual, side: player.current(seat()) });
         break;
       case 'xc:status':

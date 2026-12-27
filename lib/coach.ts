@@ -1,4 +1,6 @@
 import type { Guidance } from './trainer';
+import { scoreLabel } from './score-view';
+export { scoreLabel } from './score-view';
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
 import type { Perspective } from './player';
 import type { History } from './games';
@@ -13,6 +15,7 @@ export interface Lesson {
   facts: string[];
   grade: Grade;
   change: string;
+  scores?: Pick<Comparison, 'before' | 'after'>;
   comment: string;
   history?: History;
   opening?: string;
@@ -29,11 +32,6 @@ function withArticle(piece: PieceSymbol) {
 }
 const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const center: Square[] = ['d4', 'd5', 'e4', 'e5'];
-
-export function scoreLabel(score: Score) {
-  if ('mate' in score) return score.mate === 0 ? 'Mate' : (score.mate > 0 ? '+M' : '−M') + Math.abs(score.mate);
-  return (score.cp > 0 ? '+' : score.cp < 0 ? '−' : '') + (Math.abs(score.cp) / 100).toFixed(2).replace('.', ',');
-}
 
 export function gradeMove(result: Comparison, white: boolean): Grade {
   if (result.best) return 'Excelente';
@@ -91,11 +89,19 @@ export function captureRisk(move: Move, board: Chess) {
   if (!replies.length) return;
   const offered = value[move.promotion ?? move.piece];
   let tactic: string | undefined;
+  let mate: string | undefined;
   for (const capture of replies) {
     const taken = new Chess(capture.after);
     const cost = offered + (capture.promotion ? value[capture.promotion] - 1 : 0);
     // A countercapture on a different square can refute the apparent win.
-    const counter = taken.moves({ verbose: true }).filter(m =>
+    const responses = taken.moves({ verbose: true });
+    const finish = responses.find(reply => reply.san.endsWith('#'));
+    if (finish) {
+      mate ??= 'Se ' + withArticle(capture.piece) + ' de ' + capture.from + ' tomar em ' +
+        capture.to + ', ' + withArticle(finish.piece) + ' dá mate em ' + finish.to + '.';
+      continue;
+    }
+    const counter = responses.filter(m =>
       m.captured && m.to !== capture.to && value[m.captured] > cost &&
       !board.attackers(m.to, move.color).includes(m.from))
       .sort((a, b) => value[b.captured!] - value[a.captured!])
@@ -108,6 +114,7 @@ export function captureRisk(move: Move, board: Chess) {
       return { loose: true };
     }
   }
+  if (mate) return { loose: false, mate };
   return tactic ? { loose: false, tactic } : undefined;
 }
 
@@ -123,6 +130,7 @@ function observations(move: Move, board: Chess, risk: ReturnType<typeof captureR
   if (move.promotion) facts.push('O peão se transformou em ' + pieceNames[move.promotion].toLowerCase() + '.');
   const trade = exchange(move, board);
   if (trade) facts.push(trade);
+  if (risk?.mate) facts.unshift(risk.mate);
   if (risk?.tactic) facts.push(risk.tactic);
   if (risk?.loose && !board.isAttacked(move.to, move.color)) {
     facts.push('A captura ganha material na casa de destino.');
@@ -184,7 +192,11 @@ export function turnInfo(move: Move) {
 export type Turn = ReturnType<typeof turnInfo>;
 
 export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = 'neutral', history?: History): Lesson {
-  const { side, title, facts, terminal, tactic } = turn;
+  const { side, title, terminal, tactic } = turn;
+  // Static exchange omits tactics elsewhere. Don't promise a material gain
+  // when the engine prefers to decline or has no verified reply.
+  const facts = turn.facts.map(f => f.includes('ganha material na casa') && scores?.reply?.slice(2,4) !== turn.to
+    ? 'Há uma captura possível em ' + turn.to + '.' : f);
   const who = role === 'self' ? 'Você' : role === 'opponent' ? 'Eles' : 'As ' + side.toLowerCase();
   const verb = (single: string, plural: string) => role === 'self' ? single : plural;
   const piece = turn.piece.toLowerCase();
@@ -212,7 +224,9 @@ export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = '
   const trade = facts.find(f => /troca/i.test(f));
   const attack = facts.find(f => f.startsWith('A peça ataca '));
   if (!terminal && (!scores || 'cp' in scores.after)) {
-    if (tactic) comment = tactic;
+    const mate = facts.find(f => f.startsWith('Se ') && f.includes('dá mate'));
+    if (mate) comment = mate;
+    else if (tactic) comment = tactic;
     else if (history?.recapture) comment = history.trade ?? 'A recaptura dá sequência à troca.';
     else if (trade) comment = trade;
     else if (attack && !['Erro grave','Erro'].includes(grade)) {
@@ -223,5 +237,5 @@ export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = '
   // tactical card where it would look like the name of the current move.
   const opening = !tactic && history && history.line.length <= 24 ? history.opening?.short : undefined;
   const engine = scores?.engine && scores.depth ? scores.engine + ' · d' + scores.depth : scores?.engine;
-  return { role, side, title, announcement, facts, grade, change, comment, tactic, history, opening, engine };
+  return { role, side, title, announcement, facts, grade, change, scores: scores && { before: scores.before, after: scores.after }, comment, tactic, history, opening, engine };
 }

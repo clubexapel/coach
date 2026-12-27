@@ -1,16 +1,24 @@
 // All public scores use White's perspective, including Black's moves.
 export type Score = { cp: number } | { mate: number };
 interface Outcome { white: number; black: number }
-export type Evaluation = { score: Score; best: string; depth: number; outcome?: Outcome };
+export type Evaluation = { pv?: string[]; score: Score; best: string; depth: number; outcome?: Outcome };
 export interface Comparison {
   before: Score;
   after: Score;
   best: boolean;
   reply?: string;
+  continuation?: string[];
+  alternative?: string[];
+  replyDepth?: number;
   outcomeBefore?: Outcome;
   outcomeAfter?: Outcome;
   engine?: string;
   depth?: number;
+}
+
+export function parseVariation(line: string) {
+  const moves = line.split(' pv ')[1]?.trim().split(/\s+/).slice(0, 6) ?? [];
+  return moves.every(m => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m)) ? moves : [];
 }
 
 export function parseScore(line: string, whiteToMove: boolean): Score | undefined {
@@ -88,6 +96,7 @@ async function evaluate(fen: string, forced?: string, idle = false): Promise<Eva
   let score: Score | undefined;
   let outcome: Outcome | undefined;
   let best = '';
+  let variation: string[] = [];
   let depth = 0;
   const white = fen.split(' ')[1] === 'w';
   const ms = forced ? verifyMs : idle ? idleMs : liveMs;
@@ -109,6 +118,7 @@ async function evaluate(fen: string, forced?: string, idle = false): Promise<Eva
       const exact = parseScore(line, white);
       if (exact) {
         score = exact;
+        variation = parseVariation(line);
         outcome = parseOutcome(line, white);
         depth = Number(/\bdepth (\d+)/.exec(line)?.[1] ?? 0);
         if (requested) stop();
@@ -119,8 +129,11 @@ async function evaluate(fen: string, forced?: string, idle = false): Promise<Eva
     return true;
   }, 5000).finally(() => { if (interrupt === stop) interrupt = undefined; });
   if (idle && stopped && last?.fen === fen && depth < last.value.depth) return last.value;
-  if (!score || (forced && best !== forced)) throw new Error('No engine score');
-  const value = { score, best, depth, outcome };
+  if (!score || (forced && !forced.split(' ').includes(best))) throw new Error('No engine score');
+  // A final bestmove can change during the last incomplete iteration.
+  // Never attach a different principal variation to it.
+  const pv = variation[0] === best ? variation : [best];
+  const value = { score, best, depth, outcome, pv };
   if (!forced) last = { fen, value };
   return value;
 }
@@ -156,6 +169,17 @@ function refine(fen: string, ticket: number) {
   }).catch(() => {});
 }
 
+// Compare the strongest legal acceptance of an apparent offer to the
+// unrestricted search on the same root. Keep this off the card path.
+export function probeCaptures(fen: string, captures: string[], signal: AbortSignal) {
+  const ticket = generation;
+  return run(async () => {
+    if (signal.aborted || ticket !== generation || !captures.length) return;
+    const result = await evaluate(fen, captures.join(' '), true);
+    if (!signal.aborted && ticket === generation) return result;
+  });
+}
+
 export function prime(fen: string) {
   interrupt?.();
   refine(fen, ++generation);
@@ -178,6 +202,7 @@ export function compare(before: string, after: string, lan: string, terminal?: S
     }
     return {
       before: initial.score, after: terminal ?? final!.score, best, reply: next?.best,
+      continuation: next?.pv, alternative: initial.pv, replyDepth: next?.depth,
       outcomeBefore: initial.outcome, outcomeAfter: final?.outcome,
       engine: lite ? 'Lite' : 'Full · ' + threads + 'T',
       depth: Math.min(initial.depth, final?.depth ?? initial.depth),

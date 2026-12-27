@@ -31,7 +31,7 @@ test('the first hint invites calculation, the second names the verified move and
   expect(validComment('Que tal jogar o peão em c5?',hint)).toBe(false);
   expect(validComment('Se eles retomarem, quem fica melhor?',hint)).toBe(false);
   const plan = coachPause(position,history,2,winning,winning);
-  expect(plan.comment).toContain('peão tomando o bispo em c5');
+  expect(plan.comment).toContain('peão de d4 tomando o bispo em c5');
   expect(plan.comment).toContain('Não há recaptura');
   expect(await finalizeLesson(plan,signal,true)).toBe(plan);
   const speech = spokenLesson('',plan,true);
@@ -82,4 +82,11 @@ test('reject unsupported tactical, emotional and outcome claims', () => {
     'Jogue dama em h5.', 'Você entregou uma peça.', 'Você já tem mate.']) {
     expect(validComment(text,lesson)).toBe(false);
   }
+});
+
+test('the longer pause explains a concrete continuation rather than asking a generic question', () => {
+  const fen = new Chess().fen();
+  const plan = coachPause(fen,history,2,{...winning,best:'e2e4',pv:['e2e4','e7e5','g1f3']});
+  expect(plan.comment).toContain('peão em e4');
+  expect(plan.comment).toContain('Se o peão deles for para e5, o cavalo vai para f3.');
 });
