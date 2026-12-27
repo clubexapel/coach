@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { access, isCurrent, reconcile, updateBadge } from '../lib/experience';
+import { installBoardWorker, selectBoard, forgetBoard, toggleNarration, restoreBoard } from '../lib/board-worker';
 import { siteFor, type Target } from '../lib/site';
 
 async function chooseVoice(target: Target) {
@@ -28,13 +29,23 @@ async function requestSite(target: Target) {
 }
 
 export default defineBackground(() => {
+  installBoardWorker();
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== browser.runtime.id || sender.url !== browser.runtime.getURL('/popup.html')
-      || message?.type !== 'xc:start') return;
+      || !['xc:start', 'xc:pick', 'xc:forget', 'xc:speak', 'xc:resume'].includes(message?.type)) return;
     const target = message.target;
     const site = typeof target?.pattern === 'string' && siteFor(target.pattern);
     if (!site || site.pattern !== target.pattern || !Number.isInteger(target.tabId)) return;
-    void requestSite({ ...site, tabId: target.tabId }).then(respond, () => respond('error'));
+    const selected = { ...site, tabId: target.tabId };
+    const actions = {
+      'xc:start': () => requestSite(selected),
+      'xc:pick': () => selectBoard(selected, message.voice === true, message.router === true),
+      'xc:speak': () => toggleNarration(selected, message.voice === true, message.router === true),
+      'xc:forget': () => forgetBoard(selected),
+      'xc:resume': () => restoreBoard(selected.tabId, selected.pattern),
+    };
+    const task = actions[message.type as keyof typeof actions]();
+    void task.then(respond, () => respond('error'));
     return true;
   });
   void browser.action.setBadgeBackgroundColor({ color: '#ff5225' });

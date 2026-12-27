@@ -1,6 +1,6 @@
 {
   "name": "xapel-coach",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Xapel Coach (XC) for Chrome and Brave.",
@@ -22,7 +22,9 @@
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.86.0",
     "@scoriiu/fenshot": "^0.1.6",
+    "chess.js": "^1.4.0",
     "idb-keyval": "^6.3.0",
+    "onnxruntime-web": "1.31.1",
     "stockfish": "^19.0.2"
   }
 }

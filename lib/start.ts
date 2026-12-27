@@ -3,23 +3,7 @@ import { browser } from 'wxt/browser';
 import css from '../assets/welcome.css?raw';
 import { access, enable, isCurrent, welcomeKey } from './experience';
 import { welcomeDue, type Target } from './site';
-
-async function localAsset(file: string) {
-  const response = await fetch('/brand/' + file);
-  if (!response.ok) throw new Error('Missing XC asset');
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  let data = '';
-  for (const byte of bytes) data += String.fromCharCode(byte);
-  return btoa(data);
-}
-
-async function artwork() {
-  const [mascot, heading, text, bold] = await Promise.all([
-    localAsset('cavalo.webp'), localAsset('Fraunces_700Bold.woff'),
-    localAsset('DMSans_400Regular.woff'), localAsset('DMSans_700Bold.woff'),
-  ]);
-  return { mascot, heading, text, bold };
-}
+import { artwork } from './artwork';
 
 // Executed in the isolated world. No extension pages, keys or profile data
 // are exposed to the host. Binary assets work even on sites blocking data: URLs.
@@ -65,7 +49,7 @@ async function notify(pattern: string, styles: string, art: Awaited<ReturnType<t
   title.textContent = 'É a sua vez';
   const message = document.createElement('p');
   message.id = 'message';
-  message.textContent = 'Obrigado por usar o Xapel Coach. Agora você pode aprender enquanto joga, lance a lance.';
+  message.textContent = 'Obrigado por usar o Xapel Coach. Para aprender enquanto joga, abra o XC e escolha “Selecionar tabuleiro”.';
   const dismiss = document.createElement('button');
   dismiss.className = 'dismiss';
   dismiss.textContent = 'Voltar ao jogo';

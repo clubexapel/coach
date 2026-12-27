@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'wxt';
 
 export default defineConfig({
@@ -20,6 +21,28 @@ export default defineConfig({
     // Users can bind the toolbar action in the browser's shortcut settings.
     commands: { _execute_action: {} },
   }),
+  // Fenshot loads the local runtime pair explicitly. Avoid bundling WASM twice.
+  vite: () => ({
+    optimizeDeps: { entries: ['entrypoints/**/index.html'] },
+    resolve: { conditions: ['onnxruntime-web-use-extern-wasm', 'module', 'browser', 'development|production'] },
+  }),
+  hooks: {
+    'build:publicAssets'(wxt, files) {
+      const assets = {
+        'engine/stockfish-19-lite-single.js': 'stockfish/bin/stockfish-19-lite-single.js',
+        'engine/stockfish-19-lite-single.wasm': 'stockfish/bin/stockfish-19-lite-single.wasm',
+        'licenses/stockfish.txt': 'stockfish/Copying.txt',
+        'vision/tiles.onnx': '@scoriiu/fenshot/model/chess-tiles-v2.onnx',
+        'vision/ort-wasm-simd-threaded.mjs': 'onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
+        'vision/ort-wasm-simd-threaded.wasm': 'onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+        'licenses/fenshot.txt': '@scoriiu/fenshot/LICENSE',
+        'licenses/chess.txt': 'chess.js/LICENSE',
+      };
+      for (const [relativeDest, src] of Object.entries(assets)) {
+        files.push({ relativeDest, absoluteSrc: resolve(wxt.config.root, 'node_modules', src) });
+      }
+    },
+  },
   // Load unpacked in the Chrome or Brave profile you already use.
   webExt: { disabled: true },
 });

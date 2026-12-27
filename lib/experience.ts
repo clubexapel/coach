@@ -4,7 +4,11 @@ import { siteFor, type Site, type Target } from './site';
 
 const prefix = 'enabled:';
 export const welcomeKey = 'welcome-shown-at';
-export type Experience = { voice: boolean };
+export type Experience = { voice: boolean; narration?: boolean };
+
+export function narrating(site?: Experience) {
+  return site?.narration ?? site?.voice ?? false;
+}
 
 export function access(site: Site) {
   return { permissions: ['scripting' as const], origins: [site.pattern] };
@@ -43,6 +47,12 @@ async function refreshBadges() {
 export async function enable(site: Site, voice: boolean) {
   await set(prefix + site.pattern, { voice });
   await refreshBadges();
+}
+
+export async function setNarration(site: Site, narration: boolean) {
+  const current = await experience(site);
+  if (!current) throw new Error('Site inactive');
+  await set(prefix + site.pattern, { ...current, narration });
 }
 
 export async function stop(site: Site) {

@@ -29,6 +29,31 @@
         </svg>
         Iniciar neste site
       </button>
+      <section id="board" hidden>
+        <div class="tools">
+          <label class="narration">Narrar lances<input id="narrate" type="checkbox" role="switch" /></label>
+          <select id="player" aria-label="Minha cor neste tabuleiro" title="Minha cor neste tabuleiro" hidden>
+            <option value="auto">Cor automática</option>
+            <option value="white">Jogo de brancas</option>
+            <option value="black">Jogo de pretas</option>
+          </select>
+        </div>
+        <p id="board-info"></p>
+        <p class="practice">Stockfish ativo após a seleção. Use só onde a análise é permitida.</p>
+        <button id="pick" type="button" class="primary">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+            <path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/>
+            <path d="M8 8h4v4H8zm4 4h4v4h-4z" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Selecionar tabuleiro</span>
+        </button>
+        <details hidden>
+          <summary>Dados do tabuleiro</summary>
+          <label>XPath<input readonly id="xpath" /></label>
+          <label>FEN<input readonly id="fen" placeholder="Aguardando leitura" /></label>
+          <button id="forget" type="button">Esquecer tabuleiro</button>
+        </details>
+      </section>
       <button id="stop" type="button" hidden>Encerrar neste site</button>
       <a class="settings" href="./options.html" target="_blank" rel="noopener">
         Configurar experiência

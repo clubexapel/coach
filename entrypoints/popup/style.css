@@ -51,7 +51,7 @@ footer { padding: 0 20px 10px; }
 }
 #stop:hover { background: #ffe1d5; }
 #activate:disabled { opacity: 0.55; cursor: default; }
-#activate:not([hidden]) + #stop { margin-top: 14px; }
+#activate:not([hidden]) ~ #stop { margin-top: 14px; }
 .settings {
   display: flex;
   gap: 6px;
@@ -67,3 +67,64 @@ footer { padding: 0 20px 10px; }
 }
 .settings:hover { text-decoration-color: var(--accent); }
 [role="alert"]:not(:empty) { margin: 0 0 14px; font-size: 15px; text-align: center; }
+
+.enabled main { padding: 7px 32px 10px; }
+.enabled h1 { font-size: 38px; }
+.enabled main img { width: 100px; height: 100px; }
+.enabled #site { margin-bottom: 4px; }
+.enabled #stop { min-height: 40px; font-size: 15px; }
+#board { text-align: center; margin-bottom: 14px; }
+#board-info, .practice { font-size: 13px; text-align: left; line-height: 1.35; }
+.practice { border-left: 3px solid var(--accent); padding-left: 8px; margin: 9px 0 14px; font-weight: 700; }
+#board details { font-size: 14px; margin-top: 16px; }
+#board summary { cursor: pointer; font-weight: 700; }
+#board details label { display: flex; align-items: center; gap: 6px; font-weight: 700; justify-content: space-between; margin-top: 8px; }
+#board details input { width: 84%; font: 13px monospace; padding: 6px; border: 1px solid; border-radius: 6px; background: #fffcf5; }
+#forget { background: none; border: 0; text-decoration: underline; margin-top: 8px; color: #932409; }
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 7px;
+}
+#player {
+  max-width: 48%;
+  border: 1.5px solid var(--ink);
+  background: #fffcf5;
+  border-radius: 24px;
+  padding: 5px 7px;
+  color: var(--ink);
+  font: 700 13px "DM Sans", sans-serif;
+  cursor: pointer;
+}
+.narration {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  gap: 8px;
+  cursor: pointer;
+}
+#narrate {
+  appearance: none;
+  width: 43px;
+  height: 25px;
+  padding: 2px;
+  border: 2px solid;
+  border-radius: 20px;
+  background: #fff;
+  margin: 0;
+  cursor: pointer;
+}
+#narrate::before {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  width: 17px;
+  height: 17px;
+  background: var(--ink);
+}
+#narrate:checked { background: var(--accent); }
+#narrate:checked::before { transform: translateX(18px); }
+#narrate:disabled { opacity: .45; cursor: default; }

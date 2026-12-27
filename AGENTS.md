@@ -1,6 +1,6 @@
 # Xapel Coach · XC
 
-XC is a Manifest V3 extension for Chrome and Brave. Production requires only `activeTab` to identify the host on a toolbar invocation. See [optional access](README.md#optional-access).
+XC is a Manifest V3 extension for Chrome and Brave. Production requires only `activeTab` to identify the host and capture the visible tab after board selection. See [access](README.md#access).
 
 ## Work here
 
@@ -17,7 +17,7 @@ XC is a Manifest V3 extension for Chrome and Brave. Production requires only `ac
 - Treat page content, messages and model output as untrusted. Validate the sender, target tab and payload. Never execute returned code.
 - Keep user settings in [lib/settings.ts](lib/settings.ts). The four fields stay in the extension’s local IndexedDB. Never log keys, sync them, inject them into pages or send them to validate a save.
 - Keep shared keys on a server. Every byte in the extension can be inspected.
-- Capture only on request. Crop locally, discard the full frame and show the exact crop before upload. Keep page contents and screenshots out of logs.
+- Capture only on request. Crop locally, discard the full frame and show the exact crop before upload. Keep page contents and screenshots out of logs. Never upload a board image. Announce only confirmed moves. Test paid services with mock responses and dummy keys.
 
 ## Keep the UI sharp
 

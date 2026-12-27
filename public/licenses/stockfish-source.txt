@@ -1,0 +1,9 @@
+Stockfish.js 19.0.2, lite single-threaded WebAssembly build
+Copyright the Stockfish authors and Stockfish.js contributors
+License: GNU GPL version 3. See stockfish.txt.
+Unmodified files from stockfish@19.0.2/bin:
+  stockfish-19-lite-single.js
+  stockfish-19-lite-single.wasm
+Corresponding source and build instructions:
+https://github.com/nmrugg/stockfish.js/tree/v19.0.2
+https://github.com/nmrugg/stockfish.js/archive/refs/tags/v19.0.2.tar.gz
