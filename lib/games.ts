@@ -23,6 +23,7 @@ interface Ply {
   capture: boolean;
   capturedPiece?: string;
   comment?: string;
+  spoken?: string;
   opening?: Opening;
 }
 export interface Game {
@@ -67,7 +68,7 @@ export function record(game: Game, position: Position, turn?: Turn, known?: Open
   const context: History = {
     thread: game.thread,
     line: game.moves.map(p => p.san),
-    recent: game.moves.filter(p => p.comment).slice(-3).map(p => ({ move: p.san, comment: p.comment! })),
+    recent: game.moves.filter(p => p.comment).slice(-3).map(p => ({ move: p.san, comment: p.spoken ?? p.comment! })),
     opening: current,
     newOpening: !!known && known.short !== previous?.opening?.short && game.moves.length > 1,
     recapture,
@@ -134,6 +135,16 @@ export async function saveCard(key: string, thread: string, id: string, card: Ca
     return game;
   });
   return saved;
+}
+
+export function rememberSpoken(key: string, thread: string, id: string, comment: string) {
+  return update<Game | null>(key, game => {
+    if (game?.thread === thread) {
+      const ply = game.moves.find(p => p.id === id);
+      if (ply) ply.spoken = comment;
+    }
+    return game ?? null;
+  });
 }
 
 export function dismissCard(key: string, id: string) {

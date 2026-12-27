@@ -1,7 +1,7 @@
 import { del, get, set } from 'idb-keyval';
 import { browser } from 'wxt/browser';
 import { gameKey } from './game-id';
-import { dismissCard, loadGame, pruneGames, remember, saveCard } from './games';
+import { dismissCard, loadGame, pruneGames, remember, rememberSpoken, saveCard } from './games';
 import { artwork } from './artwork';
 import { boardAction, pathKey } from './board';
 import { capture, scanner, silence } from './capture';
@@ -81,6 +81,11 @@ export function installBoardWorker() {
 
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== browser.runtime.id) return;
+    if (sender.url === browser.runtime.getURL('/scanner.html') && !sender.tab && message?.type === 'xc:spoken') {
+      void rememberSpoken(message.gameKey, message.thread, message.id, message.comment)
+        .then(() => respond(true), () => respond(false));
+      return true;
+    }
     if (sender.url === browser.runtime.getURL('/scanner.html') && !sender.tab &&
         ['xc:audio-error', 'xc:coach'].includes(message?.type)) {
       const { tabId, documentId, session, id, card, text } = message;

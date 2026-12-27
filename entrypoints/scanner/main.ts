@@ -50,16 +50,14 @@ function review(job: Job) {
   state.pending = new AbortController();
   const { signal } = state.lifetime;
   const current = AbortSignal.any([signal, state.pending.signal]);
-  const final = compare(turn.before, turn.after, turn.lan, turn.terminal, turn.capture)
+  // Only local analysis gates a card. A slow provider must never delay
+  // or replace a verdict the player is already reading.
+  const localReview = compare(turn.before, turn.after, turn.lan, turn.terminal, turn.capture, !!turn.tactic)
     .catch(() => undefined)
-    .then(scores => {
-      const lesson = lessonFor(turn, scores, job.role, history);
-      if (current.aborted || !job.speak) return lesson;
-      return finalizeLesson(lesson, current, job.useRouter).catch(() => lesson);
-    });
+    .then(scores => lessonFor(turn, scores, job.role, history));
 
   state.publishing = state.publishing.then(async () => {
-    const { role, side, title, grade, change, comment, opening, engine } = await final;
+    const { role, side, title, grade, change, comment, opening, engine } = await localReview;
     if (signal.aborted) return;
     await browser.runtime.sendMessage({
       type: 'xc:coach', tabId, documentId, session, id, gameKey, thread: history.thread,
@@ -68,15 +66,22 @@ function review(job: Job) {
   }).catch(() => {});
 
   if (!job.speak) return;
-  const prepared = final.then(lesson => {
+  const prepared = localReview.then(async local => {
     current.throwIfAborted();
-    return prepareSpeech(lesson, current, job.useName);
+    const spoken = await finalizeLesson(local, current, job.useRouter).catch(() => local);
+    current.throwIfAborted();
+    const audio = await prepareSpeech(spoken, current, job.useName);
+    return { audio, comment: spoken.comment };
   });
   // Attach a rejection handler immediately, even while another clip plays.
   void prepared.catch(() => {});
   playback = playback.then(async () => {
-    const audio = await prepared;
-    if (!current.aborted) await playSpeech(audio, signal);
+    const { audio, comment } = await prepared;
+    if (current.aborted) return;
+    await playSpeech(audio, signal);
+    if (!signal.aborted) {
+      void browser.runtime.sendMessage({ type: 'xc:spoken', gameKey, thread: history.thread, id, comment }).catch(() => {});
+    }
   }).catch(error => {
     if (current.aborted) return;
     const text = error instanceof Error && /^(ElevenLabs|Configure seu nome)/.test(error.message)

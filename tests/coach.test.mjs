@@ -43,3 +43,56 @@ test('a terminal position needs no search for a nonexistent reply', () => {
   expect(lessonFor(turn).grade).toBe('Xeque-mate');
   expect(lessonFor(turnInfo(new Chess().move('e4'))).grade).toBe('Sem avaliação');
 });
+
+const pawnOffer = 'r3k2r/p4p2/3qp2p/3p4/6p1/4P1P1/PPP1P2P/R2Q1RK1 w kq - 0 20';
+
+test('c4 is tactically protected by the relative pin to the queen', () => {
+  for (const rights of ['kq', '-']) {
+    const board = new Chess(pawnOffer.replace(' kq ', ' ' + rights + ' '));
+    const turn = turnInfo(board.move('c4'));
+    expect(board.isAttacked('c4', 'b')).toBe(true);
+    expect(board.isAttacked('c4', 'w')).toBe(false);
+    const review = lessonFor(turn, { before:{cp:420}, after:{cp:347}, best:false }, 'self');
+    expect(review.grade).toBe('Bom lance');
+    expect(review.change).toBe('+4,20 → +3,47');
+    expect(review.comment).toContain('dama em d6');
+    expect(review.facts.join(' ')).not.toMatch(/sem defesa|ganha material/);
+    board.move('dxc4');
+    expect(board.move('Qxd6').captured).toBe('q');
+  }
+});
+
+test('do not claim a trap if the queen can be recaptured or another pawn can take safely', () => {
+  for (const fen of [pawnOffer.replace('p4p2','pn3p2'), pawnOffer.replace('3p4','1p1p4')]) {
+    const turn = turnInfo(new Chess(fen).move('c4'));
+    expect(turn.tactic).toBeUndefined();
+    expect(turn.facts.join(' ')).toContain('ganha material');
+  }
+});
+
+test('an absolute pin makes the apparent pawn capture illegal', () => {
+  const board = new Chess('4k3/8/8/4p3/8/8/3P4/4R1K1 w - - 0 1');
+  const turn = turnInfo(board.move('d4'));
+  expect(board.isAttacked('d4','b')).toBe(true);
+  expect(board.moves()).not.toContain('exd4');
+  expect(turn.facts.join(' ')).not.toMatch(/sem defesa|ganha material/);
+});
+
+test('decisive advantage adjustment is symmetric and does not excuse serious losses', () => {
+  expect(gradeMove({ before:{cp:-420}, after:{cp:-347}, best:false },false)).toBe('Bom lance');
+  expect(gradeMove({ before:{cp:45}, after:{cp:-28}, best:false },true)).toBe('Imprecisão');
+  expect(gradeMove({ before:{cp:820}, after:{cp:347}, best:false },true)).toBe('Erro grave');
+});
+
+test('WDL is normalized for a black-to-move result and stabilizes shallow winning reads', async () => {
+  const {parseOutcome} = await import('../lib/stockfish.ts');
+  const before = parseOutcome('info score cp 435 wdl 1000 0 0 depth 18', true);
+  const after = parseOutcome('info score cp -296 wdl 0 0 1000 depth 17', false);
+  expect(before).toEqual({white:1000,black:0});
+  expect(after).toEqual(before);
+  const scores = { before:{cp:435}, after:{cp:296}, best:false, outcomeBefore:before, outcomeAfter:after };
+  expect(gradeMove(scores,true)).toBe('Bom lance');
+  expect(gradeMove({...scores,outcomeAfter:{white:940,black:0}},true)).toBe('Erro');
+  expect(gradeMove({...scores,before:{cp:800}},true)).toBe('Erro grave');
+  expect(parseOutcome('info wdl 1 2 3', false)).toBeUndefined();
+});

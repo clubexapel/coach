@@ -1,10 +1,13 @@
 // All public scores use White's perspective, including Black's moves.
 export type Score = { cp: number } | { mate: number };
-type Evaluation = { score: Score; best: string; depth: number };
+interface Outcome { white: number; black: number }
+type Evaluation = { score: Score; best: string; depth: number; outcome?: Outcome };
 export interface Comparison {
   before: Score;
   after: Score;
   best: boolean;
+  outcomeBefore?: Outcome;
+  outcomeAfter?: Outcome;
   engine?: string;
   depth?: number;
 }
@@ -17,11 +20,25 @@ export function parseScore(line: string, whiteToMove: boolean): Score | undefine
   return match[1] === 'cp' ? { cp: n } : { mate: n };
 }
 
+// Stockfish reports W/D/L per thousand for the side to move.
+export function parseOutcome(line: string, whiteToMove: boolean): Outcome | undefined {
+  const match = /\bwdl (\d+) (\d+) (\d+)\b/.exec(line);
+  if (!match) return;
+  const [wins, draws, losses] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (wins + draws + losses !== 1000) return;
+  return whiteToMove ? { white: wins, black: losses } : { white: losses, black: wins };
+}
+
 let engine: Worker | undefined;
 let last: { fen: string; value: Evaluation } | undefined;
 let queue = Promise.resolve();
 let lite = false;
 let threads = 1;
+let generation = 0;
+let interrupt: (() => void) | undefined;
+const liveMs = 260;
+const idleMs = 1200;
+const verifyMs = 320;
 
 function wait(worker: Worker, send: string[], read: (line: string) => boolean, limit: number) {
   return new Promise<void>((resolve, reject) => {
@@ -58,34 +75,51 @@ async function boot() {
     ...lite ? [] : ['setoption name Threads value ' + threads],
     'setoption name Hash value ' + (lite ? 32 : 128),
     'setoption name UCI_LimitStrength value false',
+    'setoption name UCI_ShowWDL value true',
     'setoption name Skill Level value 20',
     'isready',
   ], line => line === 'readyok', 6000);
 }
 
-async function evaluate(fen: string, forced?: string): Promise<Evaluation> {
-  if (!forced && last?.fen === fen) return last.value;
+async function evaluate(fen: string, forced?: string, idle = false): Promise<Evaluation> {
+  if (!idle && !forced && last?.fen === fen) return last.value;
   await boot();
   let score: Score | undefined;
+  let outcome: Outcome | undefined;
   let best = '';
   let depth = 0;
   const white = fen.split(' ')[1] === 'w';
-  // No depth ceiling. Also check dubious exchanges from the same root.
-  const search = forced ? 'go movetime 1000 searchmoves ' + forced : 'go movetime 800';
-  await wait(engine!, ['position fen ' + fen, search], line => {
+  const ms = forced ? verifyMs : idle ? idleMs : liveMs;
+  const search = 'go movetime ' + ms + (forced ? ' searchmoves ' + forced : '');
+  const worker = engine!;
+  // Give idle time to the full engine, but yield as soon as a move arrives.
+  let requested = false;
+  let stopped = false;
+  const stop = () => {
+    requested = true;
+    // Do not mistake an early stop before the first score for a WASM crash.
+    if (stopped || !score || depth < 10) return;
+    stopped = true;
+    worker.postMessage('stop');
+  };
+  if (idle) interrupt = stop;
+  await wait(worker, ['position fen ' + fen, search], line => {
     if (line.startsWith('info ')) {
       const exact = parseScore(line, white);
       if (exact) {
         score = exact;
+        outcome = parseOutcome(line, white);
         depth = Number(/\bdepth (\d+)/.exec(line)?.[1] ?? 0);
+        if (requested) stop();
       }
     }
     if (!line.startsWith('bestmove ')) return false;
     best = line.split(' ')[1] ?? '';
     return true;
-  }, 5000);
+  }, 5000).finally(() => { if (interrupt === stop) interrupt = undefined; });
+  if (idle && stopped && last?.fen === fen && depth < last.value.depth) return last.value;
   if (!score || (forced && best !== forced)) throw new Error('No engine score');
-  const value = { score, best, depth };
+  const value = { score, best, depth, outcome };
   if (!forced) last = { fen, value };
   return value;
 }
@@ -101,28 +135,42 @@ async function run<T>(task: () => Promise<T>) {
   return result;
 }
 
-// Analyze the starting position while the player is thinking.
-export function prime(fen: string) {
-  void run(() => evaluate(fen)).catch(() => {});
+function refine(fen: string, ticket: number) {
+  if (ticket !== generation) return;
+  void run(async () => {
+    if (ticket !== generation) return;
+    await boot();
+    if (ticket === generation) await evaluate(fen, undefined, true);
+  }).catch(() => {});
 }
 
-export function compare(before: string, after: string, lan: string, terminal?: Score, capture = false) {
+export function prime(fen: string) {
+  interrupt?.();
+  refine(fen, ++generation);
+}
+
+export function compare(before: string, after: string, lan: string, terminal?: Score, capture = false, tactic = false) {
+  const ticket = ++generation;
+  interrupt?.();
   return run(async (): Promise<Comparison> => {
     const initial = await evaluate(before);
-    const final = terminal ? undefined : await evaluate(after);
-    let score = terminal ?? final!.score;
     const best = initial.best === lan;
-    if (capture && !terminal && !best && 'cp' in initial.score && 'cp' in score) {
+    // When we already proved an off-square refutation, analyze the actual
+    // move from the original root once instead of running two live searches.
+    let final = terminal ? undefined : tactic && !best ? await evaluate(before, lan) : await evaluate(after);
+    if (capture && ticket === generation && final && !best && 'cp' in initial.score && 'cp' in final.score) {
+      const score = final.score;
       const loss = (initial.score.cp - score.cp) * (before.split(' ')[1] === 'w' ? 1 : -1);
-      if (loss > 55) {
-        const verification = await evaluate(before, lan);
-        score = verification.score;
-      }
+      if (loss > 55) final = await evaluate(before, lan);
     }
     return {
-      before: initial.score, after: score, best,
+      before: initial.score, after: terminal ?? final!.score, best,
+      outcomeBefore: initial.outcome, outcomeAfter: final?.outcome,
       engine: lite ? 'Lite' : 'Full · ' + threads + 'T',
       depth: Math.min(initial.depth, final?.depth ?? initial.depth),
     };
+  }).then(result => {
+    if (!terminal) setTimeout(() => refine(after, ticket), 120);
+    return result;
   });
 }

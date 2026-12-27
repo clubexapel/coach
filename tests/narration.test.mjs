@@ -122,3 +122,13 @@ test('use the detected role when writing a single final card, without identifyin
   expect(JSON.parse(calls[0].body.input.at(-1).content).autor).toBe('adversário');
   expect(JSON.stringify(calls[0].body)).not.toContain('Dani');
 });
+
+test('a verified tactical refutation goes directly to speech without an AI rewrite', async () => {
+  const { calls } = setup('Seu peão ficou pendurado e sem defesa.');
+  const board = new Chess('r3k2r/p4p2/3qp2p/3p4/6p1/4P1P1/PPP1P2P/R2Q1RK1 w kq - 0 1');
+  const review = lessonFor(turnInfo(board.move('c4')), {before:{cp:420},after:{cp:347},best:false}, 'self');
+  const spoken = await finalizeLesson(review, signal, true);
+  expect(spoken.comment).toContain('dama em d6');
+  expect(calls).toHaveLength(0);
+  expect(spokenLesson('',spoken)).toContain('dama em dê seis');
+});

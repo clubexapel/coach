@@ -21,7 +21,8 @@ function validComment(text: unknown, lesson: Lesson): text is string {
       text.split(/\s+/).length > 12 || /[<>\[\]{}*#\n\r]|https?:|\d[.,]\d|[+-]\d/i.test(text)) return false;
   if (lesson.role === 'neutral' && /(?:você|\bseu lance|\bsua peça|\bteu lance)/i.test(text)) return false;
   if (lesson.role === 'opponent' && /(?:você (?:jogou|moveu|levou|errou|fez)|\bseu lance)/i.test(text)) return false;
-  if (lesson.history?.recapture || lesson.facts.some(f => /troca/i.test(f))) {
+  if (lesson.history?.recapture || lesson.facts.some(f => /troca/i.test(f)) ||
+      !lesson.facts.some(f => f.includes('ganha material na casa'))) {
     if (/pendurad|sem defesa|desprotegid|de graça|entregou/i.test(text)) return false;
   }
   if (/(abertura|gambito|siciliana|italiana|espanhola)/i.test(text) && !lesson.opening) return false;
@@ -62,7 +63,7 @@ async function wording(lesson: Lesson, key: string, signal: AbortSignal) {
     const response = await fetch(routerHost + '/api/v1/responses', {
       method: 'POST', redirect: 'error', credentials: 'omit',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(4100)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(1600)]),
       body: JSON.stringify(requestFor(lesson)),
     });
     if (response.ok) {
@@ -157,7 +158,8 @@ async function synthesize(text: string, key: string, voice: Voice, signal: Abort
 
 // Finalize the words once. Speech synthesis and rendering share the result.
 export async function finalizeLesson(lesson: Lesson, signal: AbortSignal, useRouter: boolean) {
-  if (!useRouter) return lesson;
+  // A proven refutation needs no model round trip or paraphrase.
+  if (!useRouter || lesson.tactic || lesson.grade === 'Xeque-mate') return lesson;
   const settings = await loadSettings();
   if (!settings?.openRouterApiKey || !settings.displayName.trim() || !settings.elevenLabsApiKey) return lesson;
   const comment = await wording(lesson, settings.openRouterApiKey, signal);

@@ -113,10 +113,10 @@ export default defineUnlistedScript(() => {
     }
     const pointers = new Set<number>();
 
-    function schedule(wait = 220) {
+    function schedule(wait = 100) {
       if (signal.aborted) return;
       window.clearTimeout(timer);
-      if (!held && !dragging) timer = window.setTimeout(scan, Math.max(wait, lastAttempt + 560 - performance.now()));
+      if (!held && !dragging) timer = window.setTimeout(scan, Math.max(wait, lastAttempt + 525 - performance.now()));
     }
     function changed() {
       revision++;
@@ -237,7 +237,7 @@ export default defineUnlistedScript(() => {
       if (e.target !== window) return;
       pointers.clear(); dragging = held = false; changed();
     }, opts);
-    const interval = window.setInterval(bind, 900);
+    const interval = window.setInterval(bind, 550);
     signal.addEventListener('abort', () => {
       observer.disconnect();
       window.clearInterval(interval);
