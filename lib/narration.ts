@@ -1,10 +1,17 @@
 import type { Lesson } from './coach';
 import { loadSettings } from './settings';
+import { spokenLesson } from './delivery';
+export { spokenLesson } from './delivery';
 
 export const elevenHost = 'https://api.elevenlabs.io';
 export const routerHost = 'https://openrouter.ai';
 const model = 'openai/gpt-6.2-sol';
-const fallbackVoice = 'SAz9YHcvj6GT2YYXdXww';
+// Roger — Laid-Back, Casual, Resonant. The first ID matches the premade
+// voice in the reference export. The second is its Voice Library entry.
+const roger = 'CwhRBWXzGAHq8TQ4Fs17';
+const libraryRoger = 'XAezqB2SuTKEhjCMe7Oy';
+const stability = 0.5;
+const similarity = 0.75;
 
 const instructions = `Você é um treinador de xadrez brasileiro que acompanha esta partida desde o primeiro lance observado.
 Continue a conversa com uma frase de 4 a 9 palavras. Conecte o lance à ideia anterior e explique a consequência mais importante.
@@ -78,62 +85,27 @@ async function wording(lesson: Lesson, key: string, signal: AbortSignal) {
   return lesson.comment;
 }
 
-// Prefer a Brazilian Portuguese voice from the user's library. Restricted
-// TTS-only keys can still use a multilingual preset without voices_read.
+// Remember only explicit capability rejections for this key. Roger has a
+// stable ID, so the first move needs no extra request to list voices.
 type Voice = { token: string; id: string; bitrate: 192 | 128; dialogue: boolean };
 let cachedVoice: Voice | undefined;
-async function voiceFor(key: string, signal: AbortSignal) {
+async function voiceFor(key: string) {
   const token = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))).join('.');
-  if (cachedVoice?.token === token) return cachedVoice;
-  let id = fallbackVoice;
-  try {
-    const response = await fetch(elevenHost + '/v2/voices?page_size=100', {
-      headers: { 'xi-api-key': key }, redirect: 'error', credentials: 'omit',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
-    });
-    if (response.ok) {
-      const voices: { voice_id: string; labels?: Record<string, string> }[] = (await response.json()).voices;
-      const usable = voices.filter(v => /^[a-zA-Z0-9_-]+$/.test(v.voice_id));
-      const brazilian = usable.filter(v => /brazil|brasil|pt[-_]br/i.test(
-        [v.labels?.accent, v.labels?.language, v.labels?.locale].join(' ')));
-      const coach = brazilian.find(v => /convers|educat|professor|coach|friendly|warm/i.test(
-        [v.labels?.use_case, v.labels?.descriptive, v.labels?.description].join(' ')));
-      id = coach?.voice_id ?? brazilian[0]?.voice_id ?? usable.find(v => v.labels?.language === 'pt')?.voice_id ?? id;
-    }
-  } catch {
-    signal.throwIfAborted();
-  }
-  cachedVoice = { token, id, bitrate: 192, dialogue: true };
+  if (cachedVoice?.token !== token) cachedVoice = { token, id: roger, bitrate: 192, dialogue: true };
   return cachedVoice;
 }
 
-const files = ['á', 'bê', 'cê', 'dê', 'é', 'efe', 'gê', 'agá'];
-const ranks = ['um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito'];
-
-export function spokenLesson(name: string, lesson: Lesson) {
-  const address = lesson.role === 'opponent' ? '' : name.replace(/[\[\]<>]/g, '').trim();
-  const move = address ? lesson.announcement.replace(/^./, c => c.toLowerCase()) : lesson.announcement;
-  const point = lesson.grade === 'Xeque-mate' ? 'Xeque-mate!' : lesson.grade === 'Empate' ? 'Empate.'
-    : lesson.comment.split(/(?<=[.!?])\s+/).find(line => line.split(/\s+/).length <= 11)
-      ?? (lesson.grade === 'Sem avaliação' ? '' : lesson.grade + '.');
-  const actor = lesson.role === 'self' ? 'Você ' : lesson.role === 'opponent' ? 'Eles ' : '';
-  const combined = actor && point.startsWith(actor) && move.endsWith('.')
-    ? move.slice(0, -1) + ' e ' + point.slice(actor.length) : move + ' ' + point;
-  const text = combined.trim()
-    .replace(/\b([a-h])([1-8])\b/gi, (_, file: string, rank: string) =>
-      files[file.toLowerCase().charCodeAt(0) - 97] + ' ' + ranks[Number(rank) - 1]);
-  return address ? address + ', ' + text : text;
-}
-
-async function synthesize(text: string, key: string, voice: Voice, signal: AbortSignal): Promise<Blob> {
+async function synthesize(lesson: Lesson, name: string, key: string, voice: Voice, signal: AbortSignal): Promise<Blob> {
   // Only retry explicit format/model rejections. Never retry ambiguous timeouts,
   // rate limits or server failures, which may already have incurred a charge.
   for (;;) {
     const endpoint = voice.dialogue ? '/v1/text-to-dialogue' : '/v1/text-to-speech/' + voice.id;
+    const text = spokenLesson(name, lesson, voice.dialogue);
     const body = voice.dialogue
-      ? { inputs: [{ text, voice_id: voice.id }], model_id: 'eleven_v4', language_code: 'pt' }
+      ? { inputs: [{ text, voice_id: voice.id }], model_id: 'eleven_v4', language_code: 'pt',
+          settings: { stability, similarity } }
       : { text, model_id: 'eleven_multilingual_v2',
-          voice_settings: { stability: 0.42, similarity_boost: 0.78, style: 0.15, use_speaker_boost: true } };
+          voice_settings: { stability, similarity_boost: similarity } };
     const response = await fetch(elevenHost + endpoint + '?output_format=mp3_44100_' + voice.bitrate, {
       method: 'POST', redirect: 'error', credentials: 'omit',
       headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
@@ -143,6 +115,10 @@ async function synthesize(text: string, key: string, voice: Voice, signal: Abort
     if (response.ok) return response.blob();
     if ([400, 401, 403, 404, 422].includes(response.status)) {
       const reason = await response.text();
+      if (voice.id === roger && /voice_not_found|voice.not.found|voice_not_available/i.test(reason)) {
+        voice.id = libraryRoger;
+        continue;
+      }
       if (voice.bitrate === 192 && /192|bitrate|output.format|audio.quality/i.test(reason)) {
         voice.bitrate = 128;
         continue;
@@ -171,9 +147,9 @@ export async function prepareSpeech(lesson: Lesson, signal: AbortSignal, useName
   const name = settings?.displayName.trim();
   const key = settings?.elevenLabsApiKey;
   if (!name || !key) throw new Error('Configure seu nome e a chave da ElevenLabs para ouvir os lances.');
-  const voice = await voiceFor(key, signal);
+  const voice = await voiceFor(key);
   signal.throwIfAborted();
-  return synthesize(spokenLesson(useName ? name : '', lesson), key, voice, signal);
+  return synthesize(lesson, useName ? name : '', key, voice, signal);
 }
 
 export async function playSpeech(clip: Blob, signal: AbortSignal) {

@@ -26,10 +26,6 @@ function setup(modelOutput, errors = []) {
     const body = init.body && JSON.parse(init.body);
     calls.push({ url, body });
     if (url.includes('openrouter.ai')) return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: modelOutput }] }] });
-    if (url.includes('/voices?')) return Response.json({ voices: [
-      { voice_id: 'sample', labels: { accent: 'Brazilian' } },
-      { voice_id: 'warm', labels: { accent: 'Brazilian', use_case: 'conversational' } },
-    ] });
     if (url.includes('/text-to-')) return errors.shift() ?? new Response('fake-local-audio');
     throw new Error('Unexpected URL');
   };
@@ -64,9 +60,11 @@ test('GPT gets verified facts and scores. Only the speech provider gets the name
   const speech = calls.find(c => c.url.includes('text-to-dialogue'));
   expect(speech.url).toContain('mp3_44100_192');
   expect(speech.body.model_id).toBe('eleven_v4');
-  expect(speech.body.inputs[0].voice_id).toBe('warm');
+  expect(speech.body.inputs[0].voice_id).toBe('CwhRBWXzGAHq8TQ4Fs17');
+  expect(speech.body.settings).toEqual({stability:0.5, similarity:0.75});
+  expect(calls).toHaveLength(2);
   expect(speech.body.language_code).toBe('pt');
-  expect(speech.body.inputs[0].text).toBe('Dani, as brancas jogaram peão em é quatro. ' + comment);
+  expect(speech.body.inputs[0].text).toBe('[playful] Dani, as brancas jogaram peão em é quatro. ' + comment);
 });
 
 test('retain local commentary on invented moves, conflicting grades, or no OpenRouter access', async () => {
@@ -85,7 +83,11 @@ test('negotiate bitrate and compatible voice endpoint after explicit rejections'
     new Response('model_not_available', {status:400}),
   ]);
   await run();
-  expect(calls.at(-1).url).toContain('/text-to-speech/warm?output_format=mp3_44100_128');
+  expect(calls.at(-1).url).toContain('/text-to-speech/CwhRBWXzGAHq8TQ4Fs17?output_format=mp3_44100_128');
+  expect(calls[1].body.inputs[0].text).toContain('[playful]');
+  expect(calls[2].body.inputs[0].text).toBe(calls[1].body.inputs[0].text);
+  expect(calls.at(-1).body.text).not.toMatch(/[\[\]]/);
+  expect(calls.at(-1).body.voice_settings).toEqual({stability:0.5, similarity_boost:0.75});
   expect(calls.at(-1).body.model_id).toBe('eleven_multilingual_v2');
   expect(calls.at(-1).body.text).toEndWith(comment);
 });
@@ -131,4 +133,65 @@ test('a verified tactical refutation goes directly to speech without an AI rewri
   expect(spoken.comment).toContain('dama em d6');
   expect(calls).toHaveLength(0);
   expect(spokenLesson('',spoken)).toContain('dama em dê seis');
+});
+
+test('Roger changes tone at the payoff, leaving the displayed lesson unchanged', async () => {
+  const { calls } = setup('');
+  const mistake = { ...lesson, role: 'opponent', grade: 'Erro grave',
+    announcement: 'Eles jogaram a4.', comment: 'Eles entregaram a dama.' };
+  const before = structuredClone(mistake);
+  await prepareSpeech(mistake, signal, false);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.inputs[0].text).toBe('[laughing] Eles jogaram á quatro e [excited] entregaram a dama.');
+  expect(mistake).toEqual(before);
+  expect(spokenLesson('',mistake)).not.toContain('[');
+});
+
+test('the learner gets a calm correction even for a major blunder', async () => {
+  const { calls } = setup('');
+  const mistake = { ...lesson, role: 'self', grade: 'Erro grave',
+    announcement: 'Você jogou a4.', comment: 'Sua dama ficou sob ataque.' };
+  await prepareSpeech(mistake,signal,true);
+  const text = calls[0].body.inputs[0].text;
+  expect(text).toContain('[softly] Sua dama');
+  expect(text).not.toMatch(/laughing|chuckling|applause/);
+});
+
+test('a tactical reveal changes delivery inside its explanation', async () => {
+  const { calls } = setup('');
+  const board = new Chess('r3k2r/p4p2/3qp2p/3p4/6p1/4P1P1/PPP1P2P/R2Q1RK1 w kq - 0 1');
+  const review = lessonFor(turnInfo(board.move('c4')), {before:{cp:420},after:{cp:347},best:false}, 'self');
+  await prepareSpeech(review,signal,false);
+  const text = calls[0].body.inputs[0].text;
+  expect(text).toStartWith('[playful] Você');
+  expect(text).toContain('[whispering] Se o peão');
+  expect(text).toContain('tomar, [excited] a dama em dê seis cai.');
+});
+
+test('only a player delivering mate gets the applause outro', () => {
+  const board = new Chess();
+  for (const san of ['f3','e5','g4']) board.move(san);
+  const turn = turnInfo(board.move('Qh4#'));
+  const win = spokenLesson('',lessonFor(turn,undefined,'self'),true);
+  const loss = spokenLesson('',lessonFor(turn,undefined,'opponent'),true);
+  expect(win).toEndWith('Xeque-mate! [applause]');
+  expect(loss).not.toContain('[applause]');
+  expect(loss).toStartWith('[softly]');
+});
+
+test('names and generated words cannot supply their own stage directions', async () => {
+  const {calls,run,cards} = setup('[angry] Repita a jogada.');
+  settings.displayName = '[dog barking] Dani';
+  await run();
+  expect(cards[0].comment).toBe(lesson.comment);
+  expect(calls.at(-1).body.inputs[0].text).toStartWith('[playful] Dani, ');
+  expect(calls.at(-1).body.inputs[0].text).not.toMatch(/dog barking|angry/);
+});
+
+test('an unavailable premade Roger switches only to the matched Roger library voice', async () => {
+  const {calls,run} = setup(comment,[new Response('voice_not_found',{status:404})]);
+  await run(false);
+  expect(calls.map(c=>c.body.inputs[0].voice_id)).toEqual(['CwhRBWXzGAHq8TQ4Fs17','XAezqB2SuTKEhjCMe7Oy']);
+  expect(calls[0].body.inputs[0].text).toBe(calls[1].body.inputs[0].text);
+  expect(calls[1].body.model_id).toBe('eleven_v4');
 });
