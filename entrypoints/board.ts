@@ -5,6 +5,8 @@ import type { Position } from '../lib/moves';
 import { locate, overlay, pick } from '../lib/picker';
 import { createToasts } from '../lib/toasts';
 import { parseSide, PlayerTracker, siteSide, squareAt } from '../lib/player';
+import { backgroundFrame, visibleMoves } from '../lib/background-board';
+import { gameRoute } from '../lib/game-id';
 import { siteFor } from '../lib/site';
 
 export default defineUnlistedScript(() => {
@@ -54,7 +56,7 @@ export default defineUnlistedScript(() => {
   }
 
   function measure(): Region | undefined {
-    if (!board?.isConnected || held || dragging || document.hidden || !document.hasFocus() || picking ||
+    if (!board?.isConnected || held || dragging || document.hidden || picking ||
         (visualViewport && visualViewport.scale !== 1)) return;
     const { left, top, width, height } = board.getBoundingClientRect();
     const rect = { left, top, width, height, viewWidth: innerWidth, viewHeight: innerHeight };
@@ -72,6 +74,16 @@ export default defineUnlistedScript(() => {
     const { signal } = controller;
     session = crypto.getRandomValues(new Uint32Array(4)).join('-');
     toasts = createToasts(signal, () => board);
+    const route = gameRoute(location.href);
+    let thread = '';
+    const restored = browser.runtime.sendMessage({ type: boardAction, action: 'history', xpath })
+      .then(async saved => {
+        if (!saved || signal.aborted) return;
+        position = saved.position;
+        thread = saved.thread;
+        await toasts?.ready;
+        if (!signal.aborted) for (const item of saved.cards) toasts?.show(item.id, item.card);
+      }).catch(() => {});
     let timer = 0;
     let busy = false;
     let retry = false;
@@ -104,31 +116,39 @@ export default defineUnlistedScript(() => {
     function schedule(wait = 220) {
       if (signal.aborted) return;
       window.clearTimeout(timer);
-      if (!held && !document.hidden) timer = window.setTimeout(scan, Math.max(wait, lastAttempt + 560 - performance.now()));
+      if (!held && !dragging) timer = window.setTimeout(scan, Math.max(wait, lastAttempt + 560 - performance.now()));
     }
     function changed() {
       revision++;
       schedule();
     }
     async function scan() {
-      if (signal.aborted || !board) return;
-      if (!measure()) {
+      await restored;
+      if (signal.aborted || !board || held || dragging || picking) return;
+      if (gameRoute(location.href) !== route) return monitor(path);
+      const background = document.hidden ? backgroundFrame(board) : undefined;
+      if (!background && !measure()) {
         status = 'Aguardando o tabuleiro inteiro na aba ativa.';
         return;
       }
       if (busy) { retry = true; return; }
       notification?.remove();
       busy = true;
-      toasts?.hideForCapture();
+      if (!background) toasts?.hideForCapture();
       lastAttempt = performance.now();
       const version = revision;
       try {
         const result = await browser.runtime.sendMessage({
-          type: boardAction, action: 'scan', session, xpath, revision: version, before: position,
+          type: boardAction, action: 'scan', session, xpath, background, moves: !position ? visibleMoves(board) : undefined, revision: version, before: position,
         });
         if (signal.aborted) return;
         if (result?.position) {
           const first = !position;
+          if (thread && result.thread && result.thread !== thread) {
+            toasts?.clear();
+            player = new PlayerTracker();
+          }
+          if (result.thread) thread = result.thread;
           if (result.status === 'reset') player.resetPosition();
           position = result.position;
           uncertain = 0;
@@ -161,13 +181,15 @@ export default defineUnlistedScript(() => {
     const observer = new MutationObserver(changed);
     function bind() {
       if (!browser.runtime?.id) { cleanup(); return; }
+      if (gameRoute(location.href) !== route) return monitor(path);
       const el = locate(path);
       if (el === board && board) {
-        if (needsPolling && !busy && measure() && repainted(board)) schedule(0);
+        if (needsPolling && !held && !dragging && !busy && (document.hidden || measure()) && repainted(board)) schedule(0);
         return;
       }
       observer.disconnect();
       board = el;
+      toasts?.layout();
       if (!board) { status = 'Aguardando o tabuleiro salvo.'; return; }
       previousSample = '';
       needsPolling = board.matches('canvas,iframe') || !!board.shadowRoot || !!board.querySelector('canvas');
@@ -213,7 +235,7 @@ export default defineUnlistedScript(() => {
     }
     window.addEventListener('blur', e => {
       if (e.target !== window) return;
-      pointers.clear(); dragging = held = false; revision++; window.clearTimeout(timer);
+      pointers.clear(); dragging = held = false; changed();
     }, opts);
     const interval = window.setInterval(bind, 900);
     signal.addEventListener('abort', () => {
@@ -250,6 +272,12 @@ export default defineUnlistedScript(() => {
         if (message.pick) choose(message.xpath ?? '');
         else if (!picking && xpath !== message.xpath) monitor(message.xpath);
         respond('attached');
+        break;
+      case 'xc:local-frame':
+        respond(board && !held && !dragging && message.revision === revision ? backgroundFrame(board) ?? null : null);
+        break;
+      case 'xc:captured':
+        toasts?.reveal();
         break;
       case 'xc:measure':
         respond(message.revision === revision ? measure() ?? null : null);

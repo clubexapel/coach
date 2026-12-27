@@ -105,3 +105,13 @@ header { flex-wrap: wrap; margin-right: 25px; }
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color .14s, color .14s; }
 }
+aside { overflow: auto; padding: 0 6px 6px 0; scrollbar-width: thin; overscroll-behavior: contain; }
+aside.scrollable { pointer-events: auto; }
+article { min-height: min-content; }
+aside { grid-auto-rows: max-content; }
+span { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+span em { font: 700 11px/1 XCCoachText, sans-serif; text-transform: none; letter-spacing: 0; }
+article > div { margin: 6px 42px 0 0; font-size: 12px; font-weight: 700; color: #8d3718; }
+article > div + p { margin-top: 8px; }
+.compact span { font-size: 13px; }
+.compact article > div { font-size: 12px; margin: 4px 8px 0 0; }

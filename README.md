@@ -33,7 +33,9 @@ Click **Selecionar tabuleiro** in XC. Hover over the whole board. Use ↑ and �
 
 XC saves the XPath for this site. Open **Dados do tabuleiro** to inspect the XPath and current FEN, or choose **Esquecer tabuleiro** to stop monitoring. **Trocar tabuleiro** replaces the selection. Ending the experience clears the selection too.
 
-Keep the 2D board fully visible in the focused tab. XC pauses during pointer holds and drags. In a new tab or after a browser restart, click the toolbar icon again to restore temporary screenshot access.
+Keep the 2D board fully visible for screenshots. XC pauses during pointer holds and drags. In a new tab or after a browser restart, click the toolbar icon again to restore temporary screenshot access.
+
+Switching tabs or using another app keeps speech playing. Chrome can only screenshot the active tab. In background tabs XC can still recognize supported piece layouts and readable board canvases. On opaque boards, cross-origin frames or frozen tabs it waits for a usable frame. It never switches tabs to get one.
 
 ### How moves are recognized
 
@@ -50,23 +52,35 @@ To correct the color, open the popup and pick **Jogo de brancas** or **Jogo de p
 
 A screenshot cannot prove the side to move, castling history or previous en passant rights. XC infers orientation and initial rights, tries both sides on the first transition, then tracks the turn and move counters. Fast sequences, overlays, unusual piece sets and boards inside frames can cost a read.
 
+### Game memory
+
+XC groups moves by game identifier, using the local URL path or a recognized game ID parameter. It ignores the private Lichess player token. The raw URL stays out of storage and provider requests. A new game ID gets its own thread, as does a reset to the initial position after play.
+
+XC records the observed move line, position, coach comments and latest four cards in local IndexedDB. It prunes records older than seven days and limits history to 40 games when opening a board. **Esquecer tabuleiro** removes this site's game history. If a supported move list is present, XC only imports legal notation that reproduces the selected position.
+
+The [Lichess opening book](https://github.com/lichess-org/chess-openings) maps 3,864 positions to opening names, including gambits and transpositions. It runs locally. A position outside the book keeps the last known opening.
+
 ### Coach feedback
 
 <img src="docs/coach.png" alt="Two Xapel Coach toasts in Brave with Stockfish grades and example commentary" width="354">
 
-[Stockfish.js 19 Lite](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) runs in a local worker. It compares the position before and after each confirmed move, reusing the last position when possible. The search stops at depth 13 or about 420 ms per position. These are quick estimates, not a deep review.
+[Stockfish.js 19 Full](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) runs in a local worker at skill 20, with up to eight threads and 128 MB of hash. XC budgets 800 ms per position without a depth ceiling. It rechecks suspect captures from the same root for another second. A single-threaded Lite build is the compatibility fallback. These remain time-limited evaluations.
+
+XC checks legal recaptures on the capture square and accounts for the previous move. A piece being under attack alone does not make an exchange a mistake. The score determines the grade.
 
 - The score is **always from White’s perspective**. Positive favors White. A move from +0.07 to +6.59 is bad for Black. M means a forced mate at the searched depth.
 - XC grades the player who moved. The engine’s top choice or a loss of up to 20 centipawns earns **Excelente**. Up to 55 earns **Bom lance**, up to 110 **Imprecisão**, up to 220 **Erro**. A larger loss earns **Erro grave**. Mate and draw use separate rules.
-- The last four move cards stay until dismissed or displaced by newer moves. Narrow windows show as many as fit. Click **×** to close a card or press Escape to dismiss the focused or newest card. Animations respect reduced motion.
+- The last four move cards stay until dismissed or displaced by newer moves. The stack scrolls on narrow screens. Cards survive a page reload. Click **×** to close one or press Escape while its close button has focus. Animations respect reduced motion.
 - Each card appears once, in move order, with the final commentary. XC waits for GPT when enabled, falling back to local wording on timeout. Muted mode stays local. The screenshot uses test commentary with real local engine scores.
 - The engine files are unmodified. See [Stockfish source and build information](public/licenses/stockfish-source.txt) and the GPLv3 license in the ZIP. Review distribution obligations before publishing.
 
 ### Spoken moves
 
+Playback runs at 1.25× with pitch preserved. A new move supersedes obsolete speech that has not started. The current line can finish. Each move still receives a visual review.
+
 Save your preferred name and ElevenLabs key. Turn on **Narrar lances**. The switch works independently of microphone access. Speech uses your provider credits. Turn it off to keep scanning silently.
 
-- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) uses medium reasoning. It receives the move, player perspective, grade, score change and verified chess facts to write a short explanation. XC supplies the actual move and grade separately. Missing credentials, a timeout or rejected commentary fall back to a local explanation.
+- [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol) requests high reasoning and the priority tier. Priority may cost more and actual routing depends on availability. XC uses the [OpenRouter Responses API](https://openrouter.ai/docs/api_reference/responses/overview), which is stateless. Each request carries a random game session ID, the observed SAN line, the three latest coaching exchanges, opening, player perspective and current evaluation. No server-side OpenAI conversation is created. A timeout or invalid reply falls back to local coaching.
 - [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert) receives the final narration. XC uses your name at most once per board session, on the first eligible spoken move. It skips the name for moves identified as your opponent’s. XC prefers conversational Brazilian voices and spells out the squares for speech. It requests Eleven v4 with 192 kbps MP3 where available. Creator or above is required for 192 kbps. On explicit format or model rejection, XC can fall back to 128 kbps or Multilingual v2. Longer commentary and higher quality models may consume more credits.
 - No FEN, XPath, screenshot or site URL goes to either service. Muted analysis uses neither service.
 
@@ -103,7 +117,7 @@ The [manifest](wxt.config.ts) requires only `activeTab` in production. XC has no
 | Read the selected board | [`captureVisibleTab`](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab) uses temporary toolbar access. The [offscreen document](https://developer.chrome.com/docs/extensions/reference/api/offscreen) runs local image recognition and plays speech. |
 | Speak moves | Request access to `api.elevenlabs.io` and, if configured, `openrouter.ai` only on opt-in. |
 | Use the microphone | Request [`getUserMedia({ audio: true })`](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) from a visible extension page after the user opts in. Stop every track when done. |
-| Run local WebAssembly | [`wasm-unsafe-eval`](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy) allows WASM in extension pages and workers. Remote scripts and JavaScript eval stay blocked. Only the Lite single-threaded Stockfish build ships in the ZIP. |
+| Run local WebAssembly | [`wasm-unsafe-eval`](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy) allows WASM in extension pages and workers. Remote scripts and JavaScript eval stay blocked. The full engine uses cross-origin isolation. The ZIP also includes the Lite fallback. |
 
 ## Develop
 

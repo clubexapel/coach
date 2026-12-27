@@ -8,6 +8,8 @@ export default defineConfig({
     name: 'Xapel Coach',
     short_name: 'XC',
     homepage_url: 'https://xapel.com.br/',
+    cross_origin_opener_policy: { value: 'same-origin' },
+    cross_origin_embedder_policy: { value: 'require-corp' },
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },
@@ -29,6 +31,8 @@ export default defineConfig({
   hooks: {
     'build:publicAssets'(wxt, files) {
       const assets = {
+        'engine/stockfish-19.js': 'stockfish/bin/stockfish-19.js',
+        'engine/stockfish-19.wasm': 'stockfish/bin/stockfish-19.wasm',
         'engine/stockfish-19-lite-single.js': 'stockfish/bin/stockfish-19-lite-single.js',
         'engine/stockfish-19-lite-single.wasm': 'stockfish/bin/stockfish-19-lite-single.wasm',
         'licenses/stockfish.txt': 'stockfish/Copying.txt',

@@ -1,77 +1,98 @@
-import { createRecognizer } from '@scoriiu/fenshot';
+import { createRecognizer, flipPlacement } from '@scoriiu/fenshot';
 import { browser } from 'wxt/browser';
 import { advance, type Position } from '../../lib/moves';
 import { turnInfo, lessonFor, type Lesson, type Turn } from '../../lib/coach';
-import { compare } from '../../lib/stockfish';
+import { compare, prime } from '../../lib/stockfish';
 import { finalizeLesson, prepareSpeech, playSpeech } from '../../lib/narration';
+import type { History } from '../../lib/games';
 
 const local = (file: string) => new URL('/vision/' + file, location.href).href;
 const recognizer = createRecognizer({ modelUrl: local('tiles.onnx'), wasmPaths: local('') });
-const sessions = new Map<number, AbortController>();
-let playback = Promise.resolve();
-
-function silence(tabId: number) {
-  sessions.get(tabId)?.abort();
-  sessions.delete(tabId);
-}
-
 interface Job {
   tabId: number;
   documentId: string;
   session: string;
+  id: string;
+  gameKey: string;
+  history: History;
   turn: Turn;
   speak: boolean;
   useRouter: boolean;
   role: Lesson['role'];
   useName: boolean;
 }
+interface Session {
+  thread: string;
+  lifetime: AbortController;
+  pending?: AbortController;
+  publishing: Promise<void>;
+}
+const sessions = new Map<number, Session>();
+let playback = Promise.resolve();
 
-// Final comments may arrive out of order. Publish in move order without
-// making visual feedback wait for the audio download or playback.
-let publishing = Promise.resolve();
-const writing = [Promise.resolve(), Promise.resolve()];
-const synthesis = [Promise.resolve(), Promise.resolve()];
-let slot = 0;
+function silence(tabId: number) {
+  sessions.get(tabId)?.lifetime.abort();
+  sessions.delete(tabId);
+}
 
 function review(job: Job) {
-  const { tabId, documentId, session, turn } = job;
-  let controller = sessions.get(tabId);
-  if (!controller) sessions.set(tabId, controller = new AbortController());
-  const { signal } = controller;
-  const id = crypto.randomUUID();
-  const channel = slot++ % writing.length;
-  const evaluation = compare(turn.before, turn.after, turn.lan, turn.terminal).catch(() => undefined);
-  const final = Promise.all([evaluation, writing[channel]]).then(([scores]) => {
-    const lesson = lessonFor(turn, scores, job.role);
-    if (signal.aborted || !job.speak) return lesson;
-    return finalizeLesson(lesson, signal, job.useRouter).catch(() => lesson);
-  });
-  writing[channel] = final.then(() => {}, () => {});
+  const { tabId, documentId, session, turn, id, gameKey, history } = job;
+  let state = sessions.get(tabId);
+  if (state?.thread !== history.thread) {
+    silence(tabId);
+    state = { thread: history.thread, lifetime: new AbortController(), publishing: Promise.resolve() };
+    sessions.set(tabId, state);
+  }
 
-  publishing = publishing.then(async () => {
-    const { role, side, title, grade, change, comment } = await final;
+  // Keep every score/card. Don't let an old, still-unsynthesized line queue
+  // behind the position now on the board. A clip already playing can finish.
+  state.pending?.abort();
+  state.pending = new AbortController();
+  const { signal } = state.lifetime;
+  const current = AbortSignal.any([signal, state.pending.signal]);
+  const final = compare(turn.before, turn.after, turn.lan, turn.terminal, turn.capture)
+    .catch(() => undefined)
+    .then(scores => {
+      const lesson = lessonFor(turn, scores, job.role, history);
+      if (current.aborted || !job.speak) return lesson;
+      return finalizeLesson(lesson, current, job.useRouter).catch(() => lesson);
+    });
+
+  state.publishing = state.publishing.then(async () => {
+    const { role, side, title, grade, change, comment, opening, engine } = await final;
     if (signal.aborted) return;
     await browser.runtime.sendMessage({
-      type: 'xc:coach', tabId, documentId, session, id,
-      card: { role, side, title, grade, change, comment },
+      type: 'xc:coach', tabId, documentId, session, id, gameKey, thread: history.thread,
+      card: { role, side, title, grade, change, comment, opening, engine },
     });
   }).catch(() => {});
 
   if (!job.speak) return;
-  const prepared = synthesis[channel]!.then(async () => {
-    const lesson = await final;
-    signal.throwIfAborted();
-    return prepareSpeech(lesson, signal, job.useName);
+  const prepared = final.then(lesson => {
+    current.throwIfAborted();
+    return prepareSpeech(lesson, current, job.useName);
   });
-  synthesis[channel] = prepared.then(() => {}, () => {});
+  // Attach a rejection handler immediately, even while another clip plays.
+  void prepared.catch(() => {});
   playback = playback.then(async () => {
-    if (!signal.aborted) await playSpeech(await prepared, signal);
+    const audio = await prepared;
+    if (!current.aborted) await playSpeech(audio, signal);
   }).catch(error => {
-    if (signal.aborted) return;
+    if (current.aborted) return;
     const text = error instanceof Error && /^(ElevenLabs|Configure seu nome)/.test(error.message)
       ? error.message : 'Falha na narração. Confira a conexão e as permissões de voz.';
     void browser.runtime.sendMessage({ type: 'xc:audio-error', tabId, documentId, session, text }).catch(() => {});
   });
+}
+
+function recognize(placement: string, before?: Position) {
+  const result = advance(placement, before);
+  if (!result) return { status: 'uncertain' };
+  if (!before || result.reset) prime(result.position.fen);
+  return {
+    status: result.reset ? 'reset' : 'ok', position: result.position,
+    turn: result.move ? turnInfo(result.move) : undefined,
+  };
 }
 
 async function read(png: string, before?: Position) {
@@ -80,12 +101,7 @@ async function read(png: string, before?: Position) {
   try {
     const scan = await recognizer.recognize(image);
     if (!scan?.reliable || !scan.plausible) return { status: 'uncertain' };
-    const result = advance(scan.placement, before);
-    if (!result) return { status: 'uncertain' };
-    return {
-      status: result.reset ? 'reset' : 'ok', position: result.position,
-      turn: result.move ? turnInfo(result.move) : undefined,
-    };
+    return recognize(scan.placement, before);
   } finally {
     image.close();
   }
@@ -100,6 +116,9 @@ browser.runtime.onMessage.addListener((message, sender, respond) => {
   } else if (message.type === 'review') {
     review(message);
     respond(true);
+  } else if (message.type === 'read' && message.placement) {
+    // DOM squares are canonical even with Black on the bottom.
+    respond(recognize(message.before?.flipped ? flipPlacement(message.placement) : message.placement, message.before));
   } else if (message.type === 'read' && message.png?.startsWith('data:image/png;base64,')) {
     void read(message.png, message.before).then(respond, () => respond({ status: 'failed' }));
     return true;

@@ -4,7 +4,7 @@ import type { Lesson } from './coach';
 import type { artwork } from './artwork';
 import { boardAction } from './board';
 
-export type Card = Pick<Lesson, 'role' | 'side' | 'title' | 'grade' | 'change' | 'comment'>;
+export type Card = Pick<Lesson, 'role' | 'side' | 'title' | 'grade' | 'change' | 'comment' | 'engine' | 'opening'>;
 
 export function createToasts(signal: AbortSignal, element: () => Element | null) {
   const host = document.createElement('div');
@@ -73,8 +73,9 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
   async function dismiss(id: string) {
     const node = cards.get(id);
     if (!node || node.inert) return;
-    const focused = node.contains(root.activeElement);
+    const focused = node.querySelector('button')?.matches(':focus-visible');
     node.inert = true;
+    void browser.runtime.sendMessage({ type: boardAction, action: 'dismiss', id }).catch(() => {});
     if (motion.matches) {
       await node.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(22px) scale(.96)' }],
         { duration: 165, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});
@@ -89,10 +90,14 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
   }
 
   function layout() {
+    if (!cards.size || signal.aborted) return;
+    if (!host.isConnected) document.documentElement.append(host);
     const rect = element()?.getBoundingClientRect();
-    if (!cards.size) return;
-    stack.hidden = !rect || !rect.width || rect.bottom <= 0 || rect.top >= innerHeight;
-    if (!rect || stack.hidden) return;
+    if (!rect || !rect.width || rect.bottom <= 0 || rect.top >= innerHeight) {
+      stack.style.top = '16px';
+      stack.style.left = Math.max(10, innerWidth - stack.offsetWidth - 18) + 'px';
+      return;
+    }
     const right = innerWidth - rect.right;
     const left = rect.left;
     const beside = Math.max(right, left) > 290;
@@ -101,13 +106,10 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
     stack.classList.toggle('compact', !beside);
     stack.classList.toggle('tight', !beside && space < 105);
     stack.style.width = beside ? width + 'px' : '';
-    const nodes = [...cards.values()].reverse();
-    // Keep history through resizing. Show only the newest cards that fit.
-    nodes.forEach(node => { node.hidden = false; });
-    const available = beside ? innerHeight - 32 : space - 20;
-    for (let i = nodes.length - 1; i > 0 && stack.offsetHeight > available; i--) {
-      nodes[i]!.hidden = true;
-    }
+    // Keep all four cards mounted, even when the rail needs to scroll.
+    const available = beside ? innerHeight - 32 : Math.max(62, space - 12);
+    stack.style.maxHeight = available + 'px';
+    stack.classList.toggle('scrollable', stack.scrollHeight > stack.clientHeight + 1);
     const x = beside ? (right >= left ? innerWidth - width - 18 : 14) : (innerWidth - stack.offsetWidth) / 2;
     const gap = Math.max(4, Math.min(12, space - stack.offsetHeight - 6));
     const y = beside ? Math.min(Math.max(16, rect.top), Math.max(16, innerHeight - stack.offsetHeight - 16))
@@ -138,8 +140,10 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
       return el;
     }
     const head = document.createElement('header');
-    const player = card.role === 'self' ? 'Você' : card.role === 'opponent' ? 'Rival' : '';
-    head.append(label('span', player ? player + ' · ' + card.side : card.side), label('b', card.grade));
+    const player = card.role === 'self' ? 'Você' : card.role === 'opponent' ? 'Eles' : card.side;
+    const author = label('span', player);
+    if (player !== card.side) author.append(label('em', card.side));
+    head.append(author, label('b', card.grade));
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '×';
@@ -149,7 +153,9 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
       void dismiss(id);
     });
     node.append(close);
-    node.append(head, label('h3', card.title), label('p', card.comment));
+    node.append(head, label('h3', card.title));
+    if (card.opening) node.append(label('div', card.opening));
+    node.append(label('p', card.comment));
     if (mascot) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 144;
@@ -159,11 +165,14 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
     }
     if (card.change) {
       const footer = document.createElement('footer');
-      footer.append(label('small', 'Stockfish · Brancas'), label('strong', card.change));
+      const depth = card.engine?.split(' · ').at(-1);
+      footer.append(label('small', 'SF19' + (depth ? ' · ' + depth : '') + ' · Brancas'), label('strong', card.change));
+      footer.title = card.engine ?? 'Stockfish';
       node.append(footer);
     }
     if (!host.isConnected) document.documentElement.append(host);
     stack.prepend(node);
+    stack.scrollTop = 0;
     cards.set(id, node);
     reflow(before);
   }
@@ -183,7 +192,9 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
     stack.style.visibility = '';
   }
 
-  void loadBrand().catch(() => {});
+  const ready = loadBrand().catch(() => {});
+  const repair = new MutationObserver(() => { if (cards.size && !host.isConnected) layout(); });
+  repair.observe(document.documentElement, { childList: true });
   window.addEventListener('resize', layout, { signal });
   window.addEventListener('scroll', layout, { signal, capture: true });
   function clear() {
@@ -192,7 +203,7 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
     host.remove();
   }
   window.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !root.activeElement) return;
     const visible = [...cards].reverse().filter(([, node]) => !node.hidden && !node.inert);
     const target = visible.find(([, node]) => node.contains(root.activeElement)) ?? visible[0];
     if (target) void dismiss(target[0]);
@@ -200,10 +211,11 @@ export function createToasts(signal: AbortSignal, element: () => Element | null)
   document.addEventListener('visibilitychange', layout, { signal });
   void document.fonts.ready.then(layout);
   signal.addEventListener('abort', () => {
+    repair.disconnect();
     clear();
     clearTimeout(restore);
     mascot?.close();
     fonts.forEach(font => document.fonts.delete(font));
   }, { once: true });
-  return { show, hideForCapture, reveal, owns: (target: EventTarget | null) => target === host };
+  return { show, ready, clear, layout, hideForCapture, reveal, owns: (target: EventTarget | null) => target === host };
 }

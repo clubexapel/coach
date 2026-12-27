@@ -6,17 +6,25 @@ export const routerHost = 'https://openrouter.ai';
 const model = 'openai/gpt-6.2-sol';
 const fallbackVoice = 'SAz9YHcvj6GT2YYXdXww';
 
-const instructions = `Você é um treinador de xadrez brasileiro conversando com um aluno.
-Comente o último lance em uma frase curta e natural de até 20 palavras. Explique uma consequência concreta do lance e por que a avaliação faz sentido.
-Use apenas os fatos fornecidos. A pontuação positiva favorece as brancas. Use a perspectiva informada. Quando o lance é do aluno, fale diretamente com ele. Quando é do adversário, não atribua o lance ao aluno. Se a cor do aluno for desconhecida, fale apenas das brancas e pretas.
-Fale do lance já feito. Não indique próximos lances, variantes ou coordenadas novas. Evite elogio vazio, frases feitas, números de avaliação e jargão.
-Não use nomes. A narração já identifica o jogador, o lance e a classificação. Retorne só o comentário, sem repetir esses dados, sem marcação nem aspas.`;
+const instructions = `Você é um treinador de xadrez brasileiro que acompanha esta partida desde o primeiro lance observado.
+Continue a conversa com uma frase de 4 a 9 palavras. Conecte o lance à ideia anterior e explique a consequência mais importante.
+Se a abertura ou gambito acabou de ser identificado, cite seu nome em português e a ideia, sem adivinhar uma variante.
+Considere recapturas e a troca completa. Não chame uma peça de pendurada só porque pode ser recapturada.
+Use o histórico em SAN e os fatos verificados. Avaliação positiva favorece as brancas. A nota é de quem jogou.
+Para o aluno use “você”. Para o adversário use “eles”. Se o autor for desconhecido, cite somente a cor.
+Cite ameaças já visíveis quando confirmadas. Não invente variantes ou casas nem prescreva o próximo lance.
+A voz já vai anunciar quem jogou e a jogada. Evite repetir o anúncio, nomes, notas, números de avaliação e comentários anteriores.
+Retorne somente o comentário, sem marcação.`;
 
 function validComment(text: unknown, lesson: Lesson): text is string {
-  if (typeof text !== 'string' || text.length < 12 || text.length > 148 ||
-      text.split(/\s+/).length > 24 || /[<>\[\]{}*#\n\r]|https?:|\d[.,]\d|[+-]\d/i.test(text)) return false;
+  if (typeof text !== 'string' || text.length < 12 || text.length > 100 ||
+      text.split(/\s+/).length > 12 || /[<>\[\]{}*#\n\r]|https?:|\d[.,]\d|[+-]\d/i.test(text)) return false;
   if (lesson.role === 'neutral' && /(?:você|\bseu lance|\bsua peça|\bteu lance)/i.test(text)) return false;
   if (lesson.role === 'opponent' && /(?:você (?:jogou|moveu|levou|errou|fez)|\bseu lance)/i.test(text)) return false;
+  if (lesson.history?.recapture || lesson.facts.some(f => /troca/i.test(f))) {
+    if (/pendurad|sem defesa|desprotegid|de graça|entregou/i.test(text)) return false;
+  }
+  if (/(abertura|gambito|siciliana|italiana|espanhola)/i.test(text) && !lesson.opening) return false;
   const facts = lesson.announcement + ' ' + lesson.facts.join(' ');
   if ((text.match(/\b[a-h][1-8]\b/gi) ?? []).some(s => !facts.includes(s.toLowerCase()))) return false;
   if (/(excelente|ótimo lance|bom lance|parabéns)/i.test(text) && !['Excelente', 'Bom lance', 'Xeque-mate'].includes(lesson.grade)) return false;
@@ -25,27 +33,42 @@ function validComment(text: unknown, lesson: Lesson): text is string {
   return !/\b(jogue|deveria|recomendo|próximo lance|melhor seria|responda|Stockfish)\b/i.test(text);
 }
 
+export function requestFor(lesson: Lesson) {
+  const game = lesson.history;
+  const prior = game?.recent.flatMap(ply => [
+    { role: 'user', content: ply.move },
+    { role: 'assistant', content: ply.comment },
+  ]) ?? [];
+  return {
+    model, service_tier: 'priority', reasoning: { effort: 'high' }, max_output_tokens: 1024,
+    // OpenRouter Responses is stateless. Feed back the actual conversation
+    // and full observed move sequence, with an opaque per-game session ID.
+    session_id: game?.thread, store: false, instructions,
+    input: [...prior, {
+      role: 'user', content: JSON.stringify({
+        partida: game?.line.join(' '), abertura: game?.opening, novaAbertura: game?.newOpening,
+        recaptura: game?.recapture, troca: game?.trade,
+        autor: { self: 'aluno', opponent: 'adversário', neutral: 'desconhecido' }[lesson.role],
+        corDoLance: lesson.side, lance: lesson.announcement, classificacao: lesson.grade,
+        avaliacaoBrancas: lesson.change, fatos: lesson.facts, observacao: lesson.comment,
+      }),
+    }],
+  };
+}
+
 async function wording(lesson: Lesson, key: string, signal: AbortSignal) {
   if (!key || lesson.grade === 'Sem avaliação') return lesson.comment;
   try {
-    const response = await fetch(routerHost + '/api/v1/chat/completions', {
+    const response = await fetch(routerHost + '/api/v1/responses', {
       method: 'POST', redirect: 'error', credentials: 'omit',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5500)]),
-      body: JSON.stringify({
-        model, reasoning: { effort: 'medium', exclude: true }, max_tokens: 768,
-        messages: [
-          { role: 'system', content: instructions },
-          { role: 'user', content: JSON.stringify({
-            autor: { self: 'aluno', opponent: 'adversário', neutral: 'desconhecido' }[lesson.role],
-            corDoLance: lesson.side, lance: lesson.announcement, classificacao: lesson.grade,
-            avaliacaoBrancas: lesson.change, fatos: lesson.facts, observacao: lesson.comment,
-          }) },
-        ],
-      }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(4100)]),
+      body: JSON.stringify(requestFor(lesson)),
     });
     if (response.ok) {
-      const text = (await response.json()).choices?.[0]?.message?.content?.trim();
+      const data = await response.json();
+      const text = data.output?.find((item: {type:string}) => item.type === 'message')?.content
+        ?.find((part: {type:string}) => part.type === 'output_text')?.text?.trim();
       if (validComment(text, lesson)) return text;
     }
   } catch {
@@ -89,12 +112,13 @@ const ranks = ['um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito']
 export function spokenLesson(name: string, lesson: Lesson) {
   const address = lesson.role === 'opponent' ? '' : name.replace(/[\[\]<>]/g, '').trim();
   const move = address ? lesson.announcement.replace(/^./, c => c.toLowerCase()) : lesson.announcement;
-  const verdict = {
-    'Excelente': ' Excelente!', 'Bom lance': ' Bom lance.', 'Imprecisão': ' Foi uma imprecisão.',
-    'Erro': ' Esse lance foi um erro.', 'Erro grave': ' Aqui houve um erro grave.',
-    'Xeque-mate': ' Xeque-mate!', 'Empate': ' A partida terminou empatada.', 'Sem avaliação': '',
-  }[lesson.grade];
-  const text = (move + verdict + ' ' + lesson.comment)
+  const point = lesson.grade === 'Xeque-mate' ? 'Xeque-mate!' : lesson.grade === 'Empate' ? 'Empate.'
+    : lesson.comment.split(/(?<=[.!?])\s+/).find(line => line.split(/\s+/).length <= 11)
+      ?? (lesson.grade === 'Sem avaliação' ? '' : lesson.grade + '.');
+  const actor = lesson.role === 'self' ? 'Você ' : lesson.role === 'opponent' ? 'Eles ' : '';
+  const combined = actor && point.startsWith(actor) && move.endsWith('.')
+    ? move.slice(0, -1) + ' e ' + point.slice(actor.length) : move + ' ' + point;
+  const text = combined.trim()
     .replace(/\b([a-h])([1-8])\b/gi, (_, file: string, rank: string) =>
       files[file.toLowerCase().charCodeAt(0) - 97] + ' ' + ranks[Number(rank) - 1]);
   return address ? address + ', ' + text : text;
@@ -154,6 +178,8 @@ export async function playSpeech(clip: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
   const url = URL.createObjectURL(clip);
   const audio = new Audio(url);
+  audio.preservesPitch = true;
+  audio.playbackRate = 1.25;
   const limit = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
   let cancel: () => void = () => {};
   try {

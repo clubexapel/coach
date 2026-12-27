@@ -71,8 +71,8 @@ async function init() {
     };
     document.querySelector('#board-info')!.textContent = [
       reading?.status || (saved ? 'Procurando o tabuleiro salvo.' : 'A imagem é processada neste dispositivo.'),
-      configured ? 'Voz paga. A ElevenLabs recebe nome, lance e comentário.' +
-        (settings?.openRouterApiKey ? ' O OpenRouter recebe o lance e a avaliação.' : '')
+      configured ? 'Voz paga. A ElevenLabs recebe a narração.' +
+        (settings?.openRouterApiKey ? ' OpenRouter recebe histórico e avaliações em prioridade paga.' : '')
         : 'Para ouvir os lances, configure seu nome e a chave da ElevenLabs.',
     ].join(' ');
     document.querySelector('details')!.hidden = !saved;

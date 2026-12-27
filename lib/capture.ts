@@ -60,6 +60,9 @@ export async function capture(tabId: number, windowId: number, documentId: strin
   } catch (error) {
     if (String(error).includes('MAX_CAPTURE')) return { status: 'retry' };
     return { status: 'access' };
+  } finally {
+    // Don't leave overlays hidden during image recognition or engine analysis.
+    void browser.tabs.sendMessage(tabId, { type: 'xc:captured', revision }, { documentId }).catch(() => {});
   }
   if (JSON.stringify(rect) !== JSON.stringify(await measure())) return { status: 'retry' };
   return { status: 'ok', png: await croppedPng(frame, rect) };

@@ -1,5 +1,6 @@
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
 import type { Perspective } from './player';
+import type { History } from './games';
 import type { Comparison, Score } from './stockfish';
 
 export type Grade = 'Excelente' | 'Bom lance' | 'Imprecisão' | 'Erro' | 'Erro grave' | 'Xeque-mate' | 'Empate' | 'Sem avaliação';
@@ -12,6 +13,9 @@ export interface Lesson {
   grade: Grade;
   change: string;
   comment: string;
+  history?: History;
+  opening?: string;
+  engine?: string;
 }
 
 const pieceNames: Record<PieceSymbol, string> = {
@@ -43,6 +47,27 @@ export function gradeMove(result: Comparison, white: boolean): Grade {
   return loss <= 220 ? 'Erro' : 'Erro grave';
 }
 
+// Static exchange on the capture square. Only legal recaptures count:
+// pinned pieces and kings moving into check cannot take part.
+function exchangeGain(position: Chess, square: Square, depth = 0): number {
+  if (depth >= 8) return 0;
+  const captures = position.moves({ verbose: true }).filter(m => m.to === square && m.captured);
+  let best = 0;
+  for (const candidate of captures) {
+    const gain = value[candidate.captured!] + (candidate.promotion ? value[candidate.promotion] - 1 : 0);
+    best = Math.max(best, gain - exchangeGain(new Chess(candidate.after), square, depth + 1));
+  }
+  return best;
+}
+
+export function exchange(move: Move, board: Chess) {
+  if (!move.captured || !board.moves({verbose:true}).some(m=>m.to === move.to && m.captured)) return;
+  const net = value[move.captured] + (move.promotion ? value[move.promotion] - 1 : 0) - exchangeGain(board, move.to);
+  if (net === 0) return 'Troca de material equivalente.';
+  if (net > 0) return 'A sequência de trocas favorece quem capturou.';
+  return 'Há uma concessão de material na sequência de trocas.';
+}
+
 function observations(move: Move, board: Chess) {
   const facts: string[] = [];
   const piece = pieceNames[move.piece].toLowerCase();
@@ -53,7 +78,9 @@ function observations(move: Move, board: Chess) {
   if (move.isKingsideCastle() || move.isQueensideCastle()) facts.push('O roque tirou o rei do centro e trouxe a torre para o jogo.');
   if (board.inCheck()) facts.push('O lance deu xeque e forçou uma resposta ao ataque.');
   if (move.promotion) facts.push('O peão se transformou em ' + pieceNames[move.promotion].toLowerCase() + '.');
-  if (move.piece !== 'k' && board.isAttacked(move.to, other) && !board.isAttacked(move.to, move.color)) {
+  const trade = exchange(move, board);
+  if (trade) facts.push(trade);
+  if (!move.captured && move.piece !== 'k' && board.isAttacked(move.to, other) && !board.isAttacked(move.to, move.color)) {
     facts.push('A peça ficou sob ataque e sem defesa direta.');
   }
   // Report attacks that exist on the board, never speculative continuations.
@@ -61,8 +88,13 @@ function observations(move: Move, board: Chess) {
   const targets = pieces.filter(p => p && p.color === other &&
     board.attackers(p.square, move.color).includes(move.to));
   const valuable = targets.find(p => p && value[p.type] > value[move.promotion ?? move.piece]);
-  if (valuable) facts.push('A peça ataca ' + withArticle(valuable.type) + ' em ' + valuable.square + '.');
-  const exposed = pieces.filter(p => p && p.color === move.color && p.type !== 'p')
+  const threat = valuable ? withArticle(valuable.type) + ' em ' + valuable.square : undefined;
+  if (threat) facts.push('A peça ataca ' + threat + '.');
+  const before = new Chess(move.before);
+  const exposed = pieces.filter(p => p && p.color === move.color && p.type !== 'p' &&
+      !(move.captured && p.square === move.to) && (p.square === move.to ||
+        !before.isAttacked(p.square, other) || before.attackers(p.square, other).some(from =>
+          before.get(from)?.type === 'p' && board.get(from)?.type === 'p')))
     .sort((a, b) => value[b!.type] - value[a!.type])
     .find(p => p && board.attackers(p.square, other).some(sq => value[board.get(sq)!.type] < value[p.type]));
   if (exposed) {
@@ -107,16 +139,23 @@ export function turnInfo(move: Move) {
     (move.promotion ? ', com promoção a ' + pieceNames[move.promotion].toLowerCase() : '');
   const personal = action + (move.san.endsWith('+') ? '. Xeque!' : '.');
   const terminal: Score | undefined = board.isCheckmate() ? { mate: 0 } : board.isDraw() ? { cp: 0 } : undefined;
-  return { before: move.before, after: move.after, lan: move.lan, side, title, announcement, personal,
+  return { san: move.san, piece, capture: !!move.captured, capturedPiece: move.captured ? pieceNames[move.captured].toLowerCase() : undefined, to: move.to, castle, before: move.before, after: move.after, lan: move.lan, side, title, announcement,
     facts: observations(move, board), terminal } as const;
 }
 
 export type Turn = ReturnType<typeof turnInfo>;
 
-export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = 'neutral'): Lesson {
+export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = 'neutral', history?: History): Lesson {
   const { side, title, facts, terminal } = turn;
-  const announcement = role === 'self' ? 'Você ' + turn.personal
-    : role === 'opponent' ? 'Seu adversário ' + turn.personal : turn.announcement;
+  const who = role === 'self' ? 'Você' : role === 'opponent' ? 'Eles' : 'As ' + side.toLowerCase();
+  const verb = (single: string, plural: string) => role === 'self' ? single : plural;
+  const piece = turn.piece.toLowerCase();
+  const action = turn.castle ? verb('fez', 'fizeram') + ' o ' + turn.castle.toLowerCase()
+    : history?.recapture ? verb('retomou', 'retomaram') + ' em ' + turn.to
+    : turn.capture ? verb('capturou', 'capturaram') + ' em ' + turn.to + ' com ' + piece
+    : role === 'self' && (history?.line.length ?? 0) > 1 ? 'respondeu com ' + piece + ' em ' + turn.to
+    : verb('jogou', 'jogaram') + ' ' + piece + ' em ' + turn.to;
+  const announcement = who + ' ' + action + (turn.san.includes('=') ? ', promoção a ' + turn.title.split(' = ')[1] : '') + '.';
   const grade = terminal ? ('mate' in terminal ? 'Xeque-mate' : 'Empate')
     : scores ? gradeMove(scores, side === 'Brancas') : 'Sem avaliação';
   const change = scores ? scoreLabel(scores.before) + ' → ' + scoreLabel(scores.after) : '';
@@ -141,5 +180,16 @@ export function lessonFor(turn: Turn, scores?: Comparison, role: Perspective = '
     if (comment === 'O adversário tem um mate forçado.') comment = 'Agora há um mate forçado a seu favor.';
     if (comment.startsWith('A posição piorou.')) comment = 'A posição do adversário piorou. O que mudou para você?';
   }
-  return { role, side, title, announcement, facts, grade, change, comment };
+  const trade = facts.find(f => /troca/i.test(f));
+  const attack = facts.find(f => f.startsWith('A peça ataca '));
+  if (!terminal && (!scores || 'cp' in scores.after)) {
+    if (history?.recapture) comment = history.trade ?? 'A recaptura dá sequência à troca.';
+    else if (trade) comment = trade;
+    else if (attack && !['Erro grave','Erro'].includes(grade)) {
+      comment = attack.replace('A peça ataca ', role === 'self' ? 'Você ameaça ' : role === 'opponent' ? 'Eles ameaçam ' : 'A peça ataca ');
+    }
+    if (history?.newOpening && !trade && !history.recapture) comment = history.opening!.short + '. ' + comment;
+  }
+  const engine = scores?.engine && scores.depth ? scores.engine + ' · d' + scores.depth : scores?.engine;
+  return { role, side, title, announcement, facts, grade, change, comment, history, opening: history?.opening?.short, engine };
 }
